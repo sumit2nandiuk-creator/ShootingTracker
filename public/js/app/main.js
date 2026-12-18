@@ -14,6 +14,7 @@ import { ApiClient } from './data/api-client.js';
 import { ShootingTrackerApi } from './data/shooting-tracker-api.js';
 import { FilterCriteria } from './domain/filter-criteria.js';
 import { buildExportCsv, downloadText } from './domain/csv-export.js';
+import { buildExportIcs } from './domain/ics-export.js';
 import { Toaster } from './ui/toaster.js';
 import { ConfirmDialog } from './ui/confirm-dialog.js';
 import { DatabaseStatus } from './ui/database-status.js';
@@ -114,6 +115,7 @@ class Application {
 
     $$('.tab[data-view]').forEach((tab) => tab.addEventListener('click', () => this.setView(tab.dataset.view)));
     $('#btn-export').addEventListener('click', () => this.exportCsv());
+    $('#btn-export-ics').addEventListener('click', () => this.exportIcs());
     $('#viewing-banner-back')?.addEventListener('click', () => this.#applyViewing(null));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !$('#confirm-modal').classList.contains('hidden')) return;
@@ -367,15 +369,37 @@ class Application {
         this.toaster.error('Nothing to export yet — add some shoots first');
         return;
       }
-      const earliestYear = rows.reduce(
-        (earliest, shoot) => (String(shoot.shoot_date).slice(0, 4) < earliest ? String(shoot.shoot_date).slice(0, 4) : earliest),
-        '9999'
-      );
-      downloadText(`Shooting-Calendar-${earliestYear}.csv`, buildExportCsv(rows));
+      downloadText(`Shooting-Calendar-${this.#earliestYear(rows)}.csv`, buildExportCsv(rows));
       this.toaster.success(`Exported ${rows.length} shoots`);
     } catch (error) {
       this.toaster.error('Export failed: ' + error.message);
     }
+  }
+
+  /** The same shoots as a calendar file, for Google Calendar and friends. */
+  async exportIcs() {
+    try {
+      const rows = await this.api.listShoots('');
+      if (!rows.length) {
+        this.toaster.error('Nothing to export yet — add some shoots first');
+        return;
+      }
+      downloadText(
+        `Shooting-Calendar-${this.#earliestYear(rows)}.ics`,
+        buildExportIcs(rows),
+        'text/calendar;charset=utf-8'
+      );
+      this.toaster.success(`Exported ${rows.length} shoots as a calendar file`);
+    } catch (error) {
+      this.toaster.error('Export failed: ' + error.message);
+    }
+  }
+
+  #earliestYear(rows) {
+    return rows.reduce(
+      (earliest, shoot) => (String(shoot.shoot_date).slice(0, 4) < earliest ? String(shoot.shoot_date).slice(0, 4) : earliest),
+      '9999'
+    );
   }
 
   #applyThemeChrome(theme) {
