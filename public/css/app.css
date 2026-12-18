@@ -251,6 +251,10 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .grid-2 { display: grid; grid-template-columns: 1fr; gap: 14px; }
 @media (min-width: 900px) { .grid-2 { grid-template-columns: 1fr 1fr; } }
+/* A chart can be wider than its card on phones (`.bars { min-width: max-content }`),
+   so the card must not grow to its content: it keeps the track's width and the
+   chart scrolls inside `.chart-area` instead of pushing the tile off-screen. */
+.grid-2 > .card { min-width: 0; }
 
 /* ---------- KPIs ---------- */
 .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }

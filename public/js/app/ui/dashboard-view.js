@@ -108,12 +108,16 @@ export class DashboardView {
     }
 
     title.textContent = 'Earnings by Month';
-    const months = (monthly || []).slice(-12).reverse().map((row) => ({ ym: row.ym, fee: +row.paid }));
-    if (!months.length) {
+    if (!monthly || !monthly.length) {
       wrap.innerHTML = '<div class="empty">No data for this filter</div>';
       range.textContent = '';
       return;
     }
+    const viewportWidth = window.innerWidth;
+    // clientWidth is the space the chart really has; a hidden dashboard
+    // reports 0, so fall back to the screen minus the surrounding chrome.
+    const chartWidth = wrap.clientWidth || Math.max(0, viewportWidth - CARD_CHROME_PX);
+    const months = visibleMonths(monthly, chartWidth, viewportWidth);
     const max = Math.max(...months.map((month) => month.fee), 1);
     const label = (ym) => {
       const [year, month] = ym.split('-').map(Number);
@@ -324,6 +328,36 @@ const CHECK_EMPTY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const CHECK_FILLED = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.6" fill="currentColor" stroke="none"/><path d="M8.3 12.2l2.6 2.6 5-5.5" stroke="var(--surface)" stroke-width="2.1" stroke-linecap="round"/></svg>`;
 const NOTE_EMPTY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.3" y="6.3" width="19.4" height="11.4" rx="2.6"/><path d="M9.9 9.9h4.2M9.9 12.1h4.2M12.6 9.9c1.3 0 2 .8 2 1.7 0 1.1-.9 1.8-2.4 1.8h-2.3l3.6 3.3" stroke-width="1.5"/></svg>`;
 const NOTE_FILLED = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.3" y="6.3" width="19.4" height="11.4" rx="2.6" fill="currentColor" stroke="none"/><path d="M9.9 9.9h4.2M9.9 12.1h4.2M12.6 9.9c1.3 0 2 .8 2 1.7 0 1.1-.9 1.8-2.4 1.8h-2.3l3.6 3.3" stroke="var(--surface)" stroke-width="1.5"/></svg>`;
+
+/** Matches the CSS breakpoint where `.bars` stops shrinking and starts
+ *  `min-width: max-content` — the point past which a chart scrolls at all. */
+const NARROW_SCREEN_PX = 700;
+/** Widest month label ("Sep 26") at 10px plus the 3px gap between columns. */
+const MONTH_COLUMN_PX = 39;
+/** Never trim the chart down to a stub — a couple of months read as an error. */
+const MIN_MONTH_COLUMNS = 3;
+/** `main` padding (32) + card border and padding (34), when the card is hidden. */
+const CARD_CHROME_PX = 66;
+
+/**
+ * The months the tile shows: at most the most recent twelve (the API returns
+ * them newest first), and on narrow screens only as many of the newest as fit
+ * the card — the grid never scrolls sideways, so an over-long chart would
+ * stretch the tile past the edge of the screen.
+ *
+ * Pure: widths are arguments so the fit is unit-tested instead of eyeballed.
+ *
+ * @param {{ ym: string, paid: number|string }[]} monthly newest-first rows from `GET /api/dashboard`
+ * @param {number} chartWidth usable pixels inside the chart card (0 when hidden)
+ * @param {number} viewportWidth `window.innerWidth` at render time
+ * @returns {{ ym: string, fee: number }[]} ascending, most recent last
+ */
+export function visibleMonths(monthly, chartWidth, viewportWidth) {
+  const months = (monthly || []).slice(0, 12).reverse().map((row) => ({ ym: row.ym, fee: +row.paid }));
+  if (viewportWidth > NARROW_SCREEN_PX || chartWidth <= 0) return months;
+  const columns = Math.max(MIN_MONTH_COLUMNS, Math.floor((chartWidth + 3) / MONTH_COLUMN_PX));
+  return months.slice(-Math.min(months.length, columns));
+}
 
 function barChart(bars) {
   return `<div class="bars">${bars

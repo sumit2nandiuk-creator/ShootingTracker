@@ -91,6 +91,125 @@ test('the CSV export keeps the original spreadsheet layout', async () => {
   assert.equal(buildExportCsv([]), '');
 });
 
+test('the ICS export builds all-day and timed calendar events', async () => {
+  const { buildExportIcs } = await load('domain/ics-export.js');
+  const now = new Date('2026-12-18T12:00:00Z');
+
+  const ics = buildExportIcs(
+    [
+      {
+        id: 2,
+        shoot_date: '2026-05-10',
+        title: 'Second, with; special \\ chars',
+        coordinator: 'Riya',
+        fee: 1000,
+        status: 'planned',
+        payment_status: 'unpaid',
+        venue: 'Studio 8',
+        location: 'Salt Lake'
+      },
+      {
+        id: 1,
+        shoot_date: '2026-04-02',
+        end_date: '2026-04-04',
+        start_time: '10:00:00',
+        end_time: '18:30:00',
+        title: 'First',
+        client_name: 'Ananya & Vikram',
+        shoot_type: 'Wedding',
+        coordinator: 'Arjun',
+        fee: 45000,
+        paid_amount: 45000,
+        payment_status: 'paid',
+        status: 'completed',
+        notes: '4 days, 2 venues'
+      }
+    ],
+    { now }
+  );
+
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n'), 'CRLF line endings');
+  assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
+  assert.match(ics, /VERSION:2\.0/);
+  assert.match(ics, /TZID:Asia\/Kolkata/, 'timed events carry the app timezone');
+  assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 2);
+
+  // long logical lines are folded; unfold them the way a calendar parser does
+  const unfolded = ics.replace(/\r\n[ \t]/g, '');
+
+  // sorted by date: the timed multi-day shoot comes first
+  assert.match(unfolded, /UID:1@shootingtracker/);
+  assert.match(unfolded, /DTSTAMP:20261218T120000Z/);
+  assert.match(unfolded, /DTSTART;TZID=Asia\/Kolkata:20260402T100000/);
+  assert.match(unfolded, /DTEND;TZID=Asia\/Kolkata:20260404T183000/);
+  assert.match(unfolded, /SUMMARY:First/);
+  assert.match(unfolded, /Client: Ananya & Vikram/);
+  assert.match(unfolded, /Fee: ₹45\\,000 \(Paid\)/, 'the rupee comma is escaped per RFC 5545');
+  assert.match(unfolded, /Status: Completed/);
+
+  // no times → all-day, with the exclusive end a day after the shoot date
+  assert.match(unfolded, /UID:2@shootingtracker/);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20260510/);
+  assert.match(unfolded, /DTEND;VALUE=DATE:20260511/);
+  assert.match(unfolded, /SUMMARY:Second\\, with\\; special \\\\ chars/, 'TEXT is escaped');
+  assert.match(unfolded, /LOCATION:Studio 8\\, Salt Lake/);
+
+  assert.equal(buildExportIcs([], { now }), '');
+});
+
+test('the ICS export folds long lines and defaults a timed end to one hour', async () => {
+  const { buildExportIcs } = await load('domain/ics-export.js');
+  const now = new Date('2026-12-18T12:00:00Z');
+  const longTitle = 'A very long shoot title that definitely runs past seventy five octets in the calendar file';
+
+  const ics = buildExportIcs(
+    [{ id: 7, shoot_date: '2026-06-01', start_time: '23:30:00', title: longTitle, fee: 0, status: 'planned' }],
+    { now }
+  );
+
+  for (const line of ics.split('\r\n')) {
+    assert.ok(Buffer.byteLength(line, 'utf8') <= 75, `line is folded: ${line}`);
+  }
+  assert.match(ics, /\r\n /, 'a continuation line starts with a space');
+  // 23:30 with no end time ends at 00:30 the next day
+  assert.match(ics, /DTSTART;TZID=Asia\/Kolkata:20260601T233000/);
+  assert.match(ics, /DTEND;TZID=Asia\/Kolkata:20260602T003000/);
+});
+
+test('the earnings tile shows only the months that fit on a phone', async () => {
+  const { visibleMonths } = await load('ui/dashboard-view.js');
+  const monthly = [   // newest first, exactly as the dashboard API returns them
+    '2027-02', '2027-01', '2026-12', '2026-11', '2026-10', '2026-09',
+    '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03'
+  ].map((ym, index) => ({ ym, paid: String((index + 1) * 100) }));
+
+  // Desktop: the most recent twelve, oldest → newest left to right
+  const desktop = visibleMonths(monthly, 640, 1280);
+  assert.equal(desktop.length, 12);
+  assert.equal(desktop[0].ym, '2026-03');
+  assert.equal(desktop[11].ym, '2027-02');
+  assert.equal(desktop[0].fee, 1200, 'paid is coerced to a number');
+
+  // A phone card (309 px of chart inside a 375 px screen) fits eight columns;
+  // the oldest months drop so the tile never stretches past the screen
+  const phone = visibleMonths(monthly, 309, 375);
+  assert.equal(phone.length, 8);
+  assert.equal(phone[0].ym, '2026-07', 'only the newest months stay');
+  assert.equal(phone[7].ym, '2027-02');
+
+  // More history than the tile ever shows: the most recent twelve win
+  const deep = [...monthly, { ym: '2026-02', paid: '10' }, { ym: '2026-01', paid: '10' }];
+  const recent = visibleMonths(deep, 640, 1280);
+  assert.equal(recent.length, 12);
+  assert.equal(recent[0].ym, '2026-03');
+  assert.equal(recent[11].ym, '2027-02');
+
+  // Unmeasurable (hidden) layout keeps everything; a tiny screen keeps three
+  assert.equal(visibleMonths(monthly, 0, 375).length, 12);
+  assert.equal(visibleMonths(monthly, 60, 375).length, 3);
+  assert.equal(visibleMonths([], 309, 375).length, 0);
+});
+
 test('the api client sends JSON, unwraps errors and reports 401 once', async () => {
   const { ApiClient } = await load('data/api-client.js');
   const calls = [];

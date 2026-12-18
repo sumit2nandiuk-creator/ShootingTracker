@@ -10,6 +10,9 @@ data/shooting-*.csv
 data/*.csv
 data/upload-*
 data/import-*.sql
+data/*.json
+data/*.ics
+supabase-migrate.sql
 __pycache__/
 public/import-*.sql
 .env.local
