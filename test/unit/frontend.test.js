@@ -349,33 +349,41 @@ test('the earnings tile shows only the months that fit on a phone', async () => 
   assert.deepEqual(visibleMonths([{ ym: '2027-01', paid: '2000' }], 640, 1280, '2026-12'), []);
 });
 
-test('the average shoot payment chart computes rounded monthly averages and omits future months', async () => {
+test('the average shoot payment chart considers only paid shoots and omits future months', async () => {
   const { averageMonths } = await load('ui/dashboard-view.js');
   const rows = [
-    { ym: '2027-01', shoots: 2, paid: '6000' },
-    { ym: '2026-12', shoots: 3, paid: '5000' },
-    { ym: '2026-11', shoots: 4, paid: '10000' },
-    { ym: '2026-10', shoots: 0, paid: '0' }
+    { ym: '2027-01', shoots: 2, paid_shoots: 2, paid: '6000', paid_shoots_total: '6000' },
+    // 3 shoots total (1 unpaid, 1 partial ₹1,000, 1 paid ₹5,000) -> avg uses ONLY the paid shoot
+    { ym: '2026-12', shoots: 3, paid_shoots: 1, paid: '6000', paid_shoots_total: '5000' },
+    // 4 shoots total, 3 paid totalling ₹10,000 -> rounded to ₹3,333
+    { ym: '2026-11', shoots: 4, paid_shoots: 3, paid: '11500', paid_shoots_total: '10000' },
+    // partial/unpaid only -> 0 paid shoots, avg is 0
+    { ym: '2026-10', shoots: 2, paid_shoots: 0, paid: '500', paid_shoots_total: '0' }
   ];
 
   const desktop = averageMonths(rows, 640, 1280, '2026-12');
   assert.deepEqual(desktop, [
-    { ym: '2026-10', shoots: 0, avg: 0 },
-    { ym: '2026-11', shoots: 4, avg: 2500 },
-    { ym: '2026-12', shoots: 3, avg: 1667 }
+    { ym: '2026-10', paidShoots: 0, avg: 0 },
+    { ym: '2026-11', paidShoots: 3, avg: 3333 },
+    { ym: '2026-12', paidShoots: 1, avg: 5000 }
   ]);
 
   // Narrow screens fit only the newest months identically to Earnings by Month
   const phoneRows = Array.from({ length: 12 }, (_, index) => ({
     ym: `2026-${String(12 - index).padStart(2, '0')}`,
-    shoots: 2,
-    paid: String((index + 1) * 1000)
+    shoots: 3,
+    paid_shoots: 2,
+    paid: String((index + 1) * 1500),
+    paid_shoots_total: String((index + 1) * 1000)
   }));
   const phone = averageMonths(phoneRows, 309, 375, '2026-12');
   assert.equal(phone.length, 8);
   assert.equal(phone[0].ym, '2026-05');
   assert.equal(phone[7].ym, '2026-12');
-  assert.deepEqual(averageMonths([{ ym: '2027-01', shoots: 1, paid: '2000' }], 640, 1280, '2026-12'), []);
+  assert.deepEqual(
+    averageMonths([{ ym: '2027-01', shoots: 1, paid_shoots: 1, paid: '2000', paid_shoots_total: '2000' }], 640, 1280, '2026-12'),
+    []
+  );
 });
 
 test('the api client sends JSON, unwraps errors and reports 401 once', async () => {

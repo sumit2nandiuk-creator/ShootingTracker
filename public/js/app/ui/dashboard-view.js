@@ -177,8 +177,8 @@ export class DashboardView {
         axis: label(month.ym),
         value: month.avg,
         max,
-        note: `${month.shoots} ${month.shoots === 1 ? 'shoot' : 'shoots'}`,
-        detail: `${label(month.ym)} — ${formatMoney(month.avg)} avg (${month.shoots} ${month.shoots === 1 ? 'shoot' : 'shoots'})`
+        note: `${month.paidShoots} ${month.paidShoots === 1 ? 'paid shoot' : 'paid shoots'}`,
+        detail: `${label(month.ym)} — ${formatMoney(month.avg)} avg (${month.paidShoots} ${month.paidShoots === 1 ? 'paid shoot' : 'paid shoots'})`
       })),
       'paid'
     );
@@ -429,21 +429,21 @@ export function visibleMonths(monthly, chartWidth, viewportWidth, currentMonth) 
 }
 
 /**
- * Average collected payment per shoot for each visible month (rounded to whole
- * rupees), sharing the exact same future-month cutoff, 12-month cap and
- * narrow-screen column fitting as `visibleMonths`.
+ * Average payment per fully paid shoot (`payment_status = 'paid'`) for each
+ * visible month (rounded to whole rupees), sharing the exact same future-month
+ * cutoff, 12-month cap and narrow-screen column fitting as `visibleMonths`.
  *
- * @param {{ ym: string, paid: number|string, shoots?: number|string }[]} monthly
+ * @param {{ ym: string, paid_shoots?: number|string, paid_shoots_total?: number|string }[]} monthly
  * @param {number} chartWidth usable pixels inside the chart card (0 when hidden)
  * @param {number} viewportWidth `window.innerWidth` at render time
  * @param {string} [currentMonth] `YYYY-MM` cutoff so future months are omitted
- * @returns {{ ym: string, shoots: number, avg: number }[]}
+ * @returns {{ ym: string, paidShoots: number, avg: number }[]}
  */
 export function averageMonths(monthly, chartWidth, viewportWidth, currentMonth) {
   return sliceVisibleMonths(monthly, chartWidth, viewportWidth, currentMonth, (row) => {
-    const shoots = +row.shoots || 0;
-    const paid = +row.paid || 0;
-    return { ym: row.ym, shoots, avg: shoots > 0 ? Math.round(paid / shoots) : 0 };
+    const paidShoots = +row.paid_shoots || 0;
+    const paidShootsTotal = +row.paid_shoots_total || 0;
+    return { ym: row.ym, paidShoots, avg: paidShoots > 0 ? Math.round(paidShootsTotal / paidShoots) : 0 };
   });
 }
 
