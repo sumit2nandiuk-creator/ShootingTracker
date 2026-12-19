@@ -364,13 +364,13 @@ class Application {
 
   async exportCsv() {
     try {
-      const rows = await this.api.listShoots('');
+      const rows = await this.api.exportShoots();
       if (!rows.length) {
         this.toaster.error('Nothing to export yet — add some shoots first');
         return;
       }
-      downloadText(`Shooting-Calendar-${this.#earliestYear(rows)}.csv`, buildExportCsv(rows));
-      this.toaster.success(`Exported ${rows.length} shoots`);
+      downloadText(`ShootingTracker-Export-${this.#earliestYear(rows)}.csv`, buildExportCsv(rows));
+      this.toaster.success(`Exported ${rows.length} entries with full migration details`);
     } catch (error) {
       this.toaster.error('Export failed: ' + error.message);
     }

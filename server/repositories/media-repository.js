@@ -15,6 +15,24 @@ class MediaRepository {
   }
 
   /**
+   * Fetch media links for a batch of shoots in creation order (avoids N+1 on export).
+   *
+   * @param {number[]} shootIds
+   * @returns {Promise<object[]>}
+   */
+  async listByShoots(shootIds) {
+    if (!shootIds.length) return [];
+    const result = await this.database.query(
+      `SELECT id, shoot_id, file_url, caption, created_at
+       FROM media
+       WHERE shoot_id = ANY($1::int[])
+       ORDER BY id ASC`,
+      [shootIds]
+    );
+    return result.rows;
+  }
+
+  /**
    * @param {{ shoot_id: number, file_url: string, caption?: string|null }} media
    * @returns {Promise<number>} the new media id
    */

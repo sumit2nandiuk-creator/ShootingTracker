@@ -72,6 +72,10 @@ export class ShootingTrackerApi {
     return this.client.get('/api/shoots', this.withViewing(query));
   }
 
+  exportShoots() {
+    return this.client.get('/api/export', this.withViewing(''));
+  }
+
   listShootsBetween(from, to) {
     return this.client.get('/api/shoots', this.withViewing(`from=${from}&to=${to}`));
   }

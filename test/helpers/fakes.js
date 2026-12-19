@@ -94,6 +94,12 @@ class FakeShootRepository {
   async countByCoordinator(coordinatorId) {
     return this.rows.filter((row) => row.coordinator_id === Number(coordinatorId)).length;
   }
+
+  async findAllForExport(ownerId) {
+    return this.rows
+      .filter((row) => row.owner_id === ownerId)
+      .sort((a, b) => (a.shoot_date < b.shoot_date ? -1 : a.shoot_date > b.shoot_date ? 1 : a.id - b.id));
+  }
 }
 
 class FakePaymentRepository {
@@ -104,6 +110,13 @@ class FakePaymentRepository {
 
   async listByShoot(shootId) {
     return this.rows.filter((row) => row.shoot_id === Number(shootId));
+  }
+
+  async listByShoots(shootIds) {
+    const ids = new Set(shootIds.map(Number));
+    return this.rows
+      .filter((row) => ids.has(Number(row.shoot_id)))
+      .sort((a, b) => (String(a.paid_on || '') < String(b.paid_on || '') ? -1 : String(a.paid_on || '') > String(b.paid_on || '') ? 1 : a.id - b.id));
   }
 
   async insert(payment) {
@@ -128,6 +141,11 @@ class FakeMediaRepository {
 
   async listByShoot(shootId) {
     return this.rows.filter((row) => row.shoot_id === Number(shootId));
+  }
+
+  async listByShoots(shootIds) {
+    const ids = new Set(shootIds.map(Number));
+    return this.rows.filter((row) => ids.has(Number(row.shoot_id))).sort((a, b) => a.id - b.id);
   }
 
   async insert(media) {

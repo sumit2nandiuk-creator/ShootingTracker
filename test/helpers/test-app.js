@@ -70,6 +70,7 @@ function createTestApp({
     healthService: {},
     accessService: {},
     importService: {},
+    exportService: {},
     ...services
   };
 

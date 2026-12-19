@@ -42,6 +42,7 @@ const { AuthenticationService } = require('./services/authentication-service');
 const { DataScopeService } = require('./services/data-scope-service');
 const { ShootImporter } = require('./services/shoot-importer');
 const { ImportService } = require('./services/import-service');
+const { ExportService } = require('./services/export-service');
 
 /**
  * @param {{ config: object, logger?: object, database?: object }} deps
@@ -124,7 +125,8 @@ function createContainer({ config, logger, database }) {
     identityVerifier,
     authenticationService,
     shootImporter,
-    importService: new ImportService({ sheetParser, shootImporter })
+    importService: new ImportService({ sheetParser, shootImporter }),
+    exportService: new ExportService(repositories)
   };
 
   return {

@@ -69,8 +69,9 @@ that adds a shoot from anywhere.
   it for “new shoot”. The **All shoots** table goes edge-to-edge on phones and drops its
   **Status** and **Payment** columns; the fee itself turns into a **green bubble when paid** and a **red
   bubble when a balance is due**. A **Show All** button appears whenever a filter is applied, and **Export
-  (CSV)** and **ICS** (a `.ics` calendar file for Google Calendar) live next to the filter icon in the same
-  header.
+  (CSV)** (a full, lossless database-migration export including owner, coordinator, ledger payments, media
+  and metadata) and **ICS** (a `.ics` calendar file for Google Calendar) live next to the filter icon in the
+  same header.
 - **Fresh every time** — a tab always opens in its default state, scrolled back to the top: no leftover
   filters, no expanded month groups, and the calendar back on the current month. Dialogs do the same — the shoot form reopens empty
   with “More Details” folded away and scrolled to the top. The one deliberate exception is a dashboard

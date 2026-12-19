@@ -18,6 +18,24 @@ class PaymentRepository {
   }
 
   /**
+   * Fetch payments for a batch of shoots in chronological order (avoids N+1 on export).
+   *
+   * @param {number[]} shootIds
+   * @returns {Promise<object[]>}
+   */
+  async listByShoots(shootIds) {
+    if (!shootIds.length) return [];
+    const result = await this.database.query(
+      `SELECT id, shoot_id, amount, paid_on, method, note, created_at
+       FROM payments
+       WHERE shoot_id = ANY($1::int[])
+       ORDER BY paid_on ASC, id ASC`,
+      [shootIds]
+    );
+    return result.rows;
+  }
+
+  /**
    * @param {{ shoot_id: number, amount: number, paid_on?: string|null, method?: string|null, note?: string|null }} payment
    * @param {{ query: Function }} [executor]
    * @returns {Promise<number>} the new payment id
