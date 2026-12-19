@@ -97,6 +97,37 @@ class ShootRepository {
   }
 
   /**
+   * Load every shoot owned by one account (no row cap) with full coordinator,
+   * owner and ledger summary columns, ready for a lossless database export.
+   *
+   * @param {number} ownerId
+   * @returns {Promise<object[]>}
+   */
+  async findAllForExport(ownerId) {
+    const result = await this.database.query(
+      `${BASE_CTE}
+      SELECT b.id, b.title, b.client_name, b.shoot_type, b.shoot_date, b.end_date,
+             b.start_time, b.end_time, b.venue, b.location,
+             b.coordinator_id, b.coordinator,
+             c.email AS coordinator_email, c.phone AS coordinator_phone,
+             c.notes AS coordinator_notes, c.created_at AS coordinator_created_at,
+             b.fee, b.paid_amount, b.payment_status, b.status,
+             b.contact_name, b.contact_phone, b.notes,
+             b.owner_id, u.email AS owner_email, u.name AS owner_name,
+             u.role AS owner_role, u.is_active AS owner_is_active,
+             u.tour_completed AS owner_tour_completed, u.created_at AS owner_created_at,
+             b.extra, b.dedupe_hash, b.created_at, b.updated_at
+      FROM base b
+      LEFT JOIN coordinators c ON c.id = b.coordinator_id
+      LEFT JOIN app_users u ON u.id = b.owner_id
+      WHERE b.owner_id = $1
+      ORDER BY b.shoot_date ASC, b.id ASC`,
+      [ownerId]
+    );
+    return result.rows;
+  }
+
+  /**
    * Insert an imported row, skipping rows already present (same dedupe hash).
    *
    * @returns {Promise<number|null>} the new id, or null when skipped as duplicate

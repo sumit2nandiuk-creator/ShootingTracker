@@ -7,6 +7,7 @@ const { createPaymentRouter } = require('./payment-routes');
 const { createMediaRouter } = require('./media-routes');
 const { createCoordinatorRouter } = require('./coordinator-routes');
 const { createImportRouter } = require('./import-routes');
+const { createExportRouter } = require('./export-routes');
 const { createUserRouter } = require('./user-routes');
 
 /**
@@ -23,6 +24,7 @@ function createApiRouter(deps) {
   router.use(createMediaRouter(deps));
   router.use(createCoordinatorRouter(deps));
   router.use(createImportRouter(deps));
+  router.use(createExportRouter(deps));
   router.use(createUserRouter(deps));
   return router;
 }

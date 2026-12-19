@@ -17,6 +17,7 @@ const { MetadataService } = require('../../server/services/metadata-service');
 const { AccessService } = require('../../server/services/access-service');
 const { UserDirectory } = require('../../server/services/user-directory');
 const { ImportService } = require('../../server/services/import-service');
+const { ExportService } = require('../../server/services/export-service');
 const { DataScopeService } = require('../../server/services/data-scope-service');
 const { DataScope } = require('../../server/domain/data-scope');
 const { NotFoundError, ValidationError, ConflictError, ServiceUnavailableError } = require('../../server/core/errors');
@@ -448,4 +449,33 @@ test('the import request accepts raw text and JSON envelopes', () => {
   assert.equal(ImportService.readRequest({ content: { rows: [{ a: 1 }] } }).content, '{"rows":[{"a":1}]}');
   assert.throws(() => ImportService.readRequest(undefined), ValidationError);
   assert.throws(() => ImportService.readRequest({ nothing: 'useful' }), /send raw file content/);
+});
+
+test('export returns only the scoped account shoots with grouped payments and media', async () => {
+  const shootRepository = new FakeShootRepository([
+    { id: 1, owner_id: 1, shoot_date: '2026-05-02', title: 'Mine B' },
+    { id: 2, owner_id: 2, shoot_date: '2026-04-01', title: 'Other account' },
+    { id: 3, owner_id: 1, shoot_date: '2026-04-10', title: 'Mine A' }
+  ]);
+  const paymentRepository = new FakePaymentRepository([
+    { id: 11, shoot_id: 3, amount: 500, paid_on: '2026-04-11' },
+    { id: 12, shoot_id: 2, amount: 999, paid_on: '2026-04-02' },
+    { id: 10, shoot_id: 3, amount: 300, paid_on: '2026-04-05' }
+  ]);
+  const mediaRepository = new FakeMediaRepository([
+    { id: 21, shoot_id: 1, file_url: 'https://example.com/1' },
+    { id: 22, shoot_id: 2, file_url: 'https://example.com/other' }
+  ]);
+  const service = new ExportService({ shootRepository, paymentRepository, mediaRepository });
+
+  const exported = await service.exportShoots(new DataScope({ actorId: 1, targetId: 1 }));
+  assert.equal(exported.length, 2);
+  assert.deepEqual(exported.map((row) => row.id), [3, 1], 'sorted oldest first');
+  assert.deepEqual(exported[0].payments.map((p) => p.id), [10, 11], 'payments sorted chronologically');
+  assert.deepEqual(exported[0].media, []);
+  assert.deepEqual(exported[1].payments, []);
+  assert.deepEqual(exported[1].media.map((m) => m.id), [21]);
+
+  const empty = await service.exportShoots(new DataScope({ actorId: 99, targetId: 99 }));
+  assert.deepEqual(empty, []);
 });

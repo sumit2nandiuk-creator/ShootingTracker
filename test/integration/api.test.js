@@ -28,7 +28,7 @@ async function withApp(options, run) {
 
 test('every /api route requires a session', async () => {
   await withApp({ user: null }, async (server) => {
-    for (const path of ['/api/health', '/api/meta', '/api/dashboard', '/api/shoots', '/api/users']) {
+    for (const path of ['/api/health', '/api/meta', '/api/dashboard', '/api/shoots', '/api/export', '/api/users']) {
       const response = await server.request(path);
       assert.equal(response.status, 401, path);
       assert.deepEqual(response.body, { error: 'Sign-in required' });

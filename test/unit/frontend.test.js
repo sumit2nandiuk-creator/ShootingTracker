@@ -74,22 +74,154 @@ test('filter criteria serialize to a query string', async () => {
   assert.equal(filters.status, '', 'criteria are immutable');
 });
 
-test('the CSV export keeps the original spreadsheet layout', async () => {
-  const { buildExportCsv } = await load('domain/csv-export.js');
+test('the CSV export includes all migration columns and child records', async () => {
+  const { buildExportCsv, EXPORT_COLUMNS } = await load('domain/csv-export.js');
 
   const csv = buildExportCsv([
-    { id: 2, shoot_date: '2026-05-10', title: 'Second, with comma', coordinator: 'Riya', fee: 1000, status: 'planned' },
-    { id: 1, shoot_date: '2026-04-02', title: 'First', coordinator: 'Arjun', fee: 45000, status: 'completed' }
+    {
+      id: 2,
+      shoot_date: '2026-05-10',
+      title: 'Second, with comma',
+      coordinator: 'Riya',
+      fee: 1000,
+      status: 'planned'
+    },
+    {
+      id: 1,
+      shoot_date: '2026-04-02',
+      end_date: '2026-04-04',
+      start_time: '10:00:00',
+      end_time: '18:30:00',
+      title: 'First "Deluxe"',
+      client_name: 'Ananya & Vikram',
+      shoot_type: 'Wedding',
+      venue: 'Studio 8',
+      location: 'Kolkata',
+      fee: '45000.00',
+      paid_amount: '20000.00',
+      payment_status: 'partial',
+      status: 'completed',
+      coordinator_id: 7,
+      coordinator: 'Arjun',
+      coordinator_email: 'arjun@example.com',
+      coordinator_phone: '9876543210',
+      coordinator_notes: 'Lead shooter',
+      coordinator_created_at: '2026-01-10T08:00:00.000Z',
+      contact_name: 'Ananya',
+      contact_phone: '9000000001',
+      notes: 'Line 1\nLine 2',
+      owner_id: 2,
+      owner_email: 'member@example.com',
+      owner_name: 'Member',
+      owner_role: 'member',
+      owner_is_active: true,
+      owner_tour_completed: false,
+      owner_created_at: '2026-01-01T00:00:00.000Z',
+      payments: [
+        { id: 10, shoot_id: 1, amount: '20000.00', paid_on: '2026-04-01', method: 'UPI', note: 'Advance', created_at: '2026-04-01T10:00:00.000Z' }
+      ],
+      media: [
+        { id: 5, shoot_id: 1, file_url: 'https://example.com/album', caption: 'Full album', created_at: '2026-04-05T12:00:00.000Z' }
+      ],
+      extra: { call_sheet: 'v2' },
+      dedupe_hash: 'abc123',
+      created_at: '2026-03-01T09:00:00.000Z',
+      updated_at: '2026-04-05T12:00:00.000Z'
+    }
   ]);
-  const lines = csv.split('\n');
 
-  assert.equal(lines[0], 'Date,Description,Coordinator ,Remuneration,Status,,Month,Total,,Advance,,');
-  assert.ok(lines[1].startsWith('2-April-2026,First,Arjun,45000,Done'), lines[1]);
-  assert.match(lines[1], /April,45000/, 'the month block totals that month');
-  assert.match(lines[2], /"Second, with comma"/, 'commas are quoted');
-  assert.ok(lines[2].includes(',,'), 'a planned shoot has an empty status cell');
+  const parsed = parseCsv(csv);
+  assert.deepEqual(parsed[0], [...EXPORT_COLUMNS]);
+  assert.equal(parsed.length, 3, 'header + 2 sorted rows');
+
+  const first = Object.fromEntries(EXPORT_COLUMNS.map((col, idx) => [col, parsed[1][idx]]));
+  assert.equal(first.id, '1');
+  assert.equal(first.shoot_date, '2026-04-02');
+  assert.equal(first.end_date, '2026-04-04');
+  assert.equal(first.start_time, '10:00:00');
+  assert.equal(first.end_time, '18:30:00');
+  assert.equal(first.title, 'First "Deluxe"');
+  assert.equal(first.client_name, 'Ananya & Vikram');
+  assert.equal(first.shoot_type, 'Wedding');
+  assert.equal(first.venue, 'Studio 8');
+  assert.equal(first.location, 'Kolkata');
+  assert.equal(first.fee, '45000');
+  assert.equal(first.paid_amount, '20000');
+  assert.equal(first.balance, '25000');
+  assert.equal(first.payment_status, 'partial');
+  assert.equal(first.status, 'completed');
+  assert.equal(first.coordinator_id, '7');
+  assert.equal(first.coordinator, 'Arjun');
+  assert.equal(first.coordinator_email, 'arjun@example.com');
+  assert.equal(first.coordinator_phone, '9876543210');
+  assert.equal(first.coordinator_notes, 'Lead shooter');
+  assert.equal(first.coordinator_created_at, '2026-01-10T08:00:00.000Z');
+  assert.equal(first.notes, 'Line 1\nLine 2');
+  assert.equal(first.owner_id, '2');
+  assert.equal(first.owner_email, 'member@example.com');
+  assert.equal(first.owner_is_active, 'true');
+  assert.equal(first.owner_tour_completed, 'false');
+  assert.deepEqual(JSON.parse(first.payments), [
+    { id: 10, amount: 20000, paid_on: '2026-04-01', method: 'UPI', note: 'Advance', created_at: '2026-04-01T10:00:00.000Z' }
+  ]);
+  assert.deepEqual(JSON.parse(first.media), [
+    { id: 5, file_url: 'https://example.com/album', caption: 'Full album', created_at: '2026-04-05T12:00:00.000Z' }
+  ]);
+  assert.deepEqual(JSON.parse(first.extra), { call_sheet: 'v2' });
+  assert.equal(first.dedupe_hash, 'abc123');
+  assert.equal(first.created_at, '2026-03-01T09:00:00.000Z');
+  assert.equal(first.updated_at, '2026-04-05T12:00:00.000Z');
+
+  const second = Object.fromEntries(EXPORT_COLUMNS.map((col, idx) => [col, parsed[2][idx]]));
+  assert.equal(second.id, '2');
+  assert.equal(second.title, 'Second, with comma');
+  assert.equal(second.fee, '1000');
+  assert.equal(second.paid_amount, '0');
+  assert.equal(second.balance, '1000');
+  assert.equal(second.payment_status, 'unpaid');
+  assert.equal(second.status, 'planned');
+  assert.equal(second.payments, '[]');
+  assert.equal(second.media, '[]');
+  assert.equal(second.extra, '{}');
+
   assert.equal(buildExportCsv([]), '');
 });
+
+/** Minimal RFC 4180 CSV parser for round-trip assertions in tests. */
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  rows.push(row);
+  return rows;
+}
 
 test('the ICS export builds all-day and timed calendar events', async () => {
   const { buildExportIcs } = await load('domain/ics-export.js');
@@ -287,6 +419,7 @@ test('the owner’s viewing choice rides along on reads and on writes', async ()
   api.setViewingAs('Other@Example.com');
   const viewingAs = encodeURIComponent('other@example.com');
   await api.listShoots('month=2026-04');
+  await api.exportShoots();
   await api.dashboard('');
   await api.listShootsBetween('2026-04-01', '2026-04-30');
   await api.meta();
@@ -295,17 +428,18 @@ test('the owner’s viewing choice rides along on reads and on writes', async ()
   await api.updateShoot(7, { fee: 1 });
 
   assert.deepEqual(calls[0], ['GET', '/api/shoots', `month=2026-04&viewingAs=${viewingAs}`, undefined]);
-  assert.deepEqual(calls[1], ['GET', '/api/dashboard', `viewingAs=${viewingAs}`, undefined]);
-  assert.deepEqual(calls[2], ['GET', '/api/shoots', `from=2026-04-01&to=2026-04-30&viewingAs=${viewingAs}`, undefined]);
-  assert.deepEqual(calls[3], ['GET', '/api/meta', `viewingAs=${viewingAs}`, undefined]);
-  assert.deepEqual(calls[4], ['GET', '/api/shoots/9', `viewingAs=${viewingAs}`, undefined], 'the detail read follows the choice');
-  assert.deepEqual(calls[5], ['POST', '/api/shoots', { title: 'X' }, `viewingAs=${viewingAs}`], 'a create follows the choice too');
-  assert.deepEqual(calls[6], ['PUT', '/api/shoots/7', { fee: 1 }, `viewingAs=${viewingAs}`], '…and so does an update');
+  assert.deepEqual(calls[1], ['GET', '/api/export', `viewingAs=${viewingAs}`, undefined]);
+  assert.deepEqual(calls[2], ['GET', '/api/dashboard', `viewingAs=${viewingAs}`, undefined]);
+  assert.deepEqual(calls[3], ['GET', '/api/shoots', `from=2026-04-01&to=2026-04-30&viewingAs=${viewingAs}`, undefined]);
+  assert.deepEqual(calls[4], ['GET', '/api/meta', `viewingAs=${viewingAs}`, undefined]);
+  assert.deepEqual(calls[5], ['GET', '/api/shoots/9', `viewingAs=${viewingAs}`, undefined], 'the detail read follows the choice');
+  assert.deepEqual(calls[6], ['POST', '/api/shoots', { title: 'X' }, `viewingAs=${viewingAs}`], 'a create follows the choice too');
+  assert.deepEqual(calls[7], ['PUT', '/api/shoots/7', { fee: 1 }, `viewingAs=${viewingAs}`], '…and so does an update');
 
   api.setViewingAs(null);
   assert.equal(api.withViewing(''), undefined, 'and it can be switched back off');
   await api.createShoot({ title: 'Y' });
-  assert.deepEqual(calls[7], ['POST', '/api/shoots', { title: 'Y' }, undefined], 'back on own data → plain write');
+  assert.deepEqual(calls[8], ['POST', '/api/shoots', { title: 'Y' }, undefined], 'back on own data → plain write');
 });
 
 test('the tour-completion call hits the auth endpoint', async () => {
