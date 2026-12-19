@@ -84,7 +84,7 @@ class Application {
     this.filterBar = new FilterBar({ onChange: () => this.refresh() });
     this.dashboard = new DashboardView({ api: this.api, actions });
     this.calendar = new CalendarView({ api: this.api, actions });
-    this.shoots = new ShootsView({ api: this.api, actions });
+    this.shoots = new ShootsView({ api: this.api, actions, confirm });
     this.drawer = new ShootDrawer({ api: this.api, actions, confirm });
     this.shootForm = new ShootForm({ api: this.api, actions });
     this.access = new AccessView({ api: this.api, store: this.store, actions, confirm });

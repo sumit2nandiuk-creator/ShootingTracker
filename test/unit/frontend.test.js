@@ -1353,3 +1353,154 @@ test('tabLoader scopes the loader to the loading section until the latest load s
     else delete globalThis.document;
   }
 });
+
+test('shoots table swipe helpers clamp left drag and decide snap state', async () => {
+  const { clampSwipeOffset, shouldOpenSwipe, SWIPE_ACTION_WIDTH } = await load('ui/shoots-view.js');
+  assert.equal(clampSwipeOffset(-30), -30);
+  assert.equal(clampSwipeOffset(-200), -SWIPE_ACTION_WIDTH);
+  assert.equal(clampSwipeOffset(40), 0);
+  assert.equal(clampSwipeOffset(30, -SWIPE_ACTION_WIDTH), -SWIPE_ACTION_WIDTH + 30);
+  assert.equal(shouldOpenSwipe(-41), false);
+  assert.equal(shouldOpenSwipe(-42), true);
+  assert.equal(shouldOpenSwipe(-84), true);
+});
+
+test('swiping an entry left reveals Delete and deletes only after confirmation', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalSetTimeout = globalThis.setTimeout;
+
+  const makeEl = (tag) => {
+    const classes = new Set();
+    const listeners = new Map();
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      type: '',
+      className: '',
+      innerHTML: '',
+      disabled: false,
+      style: {},
+      dataset: {},
+      parent: null,
+      children: [],
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        contains: (name) => classes.has(name)
+      },
+      setAttribute: (k, v) => attrs.set(k, v),
+      getAttribute: (k) => attrs.get(k),
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, event = {}) {
+        for (const fn of listeners.get(type) || []) fn(event);
+      },
+      getBoundingClientRect: () => ({ top: 40, height: 48 }),
+      appendChild(child) {
+        child.parent = this;
+        this.children.push(child);
+      },
+      remove() {
+        if (!this.parent) return;
+        const idx = this.parent.children.indexOf(this);
+        if (idx >= 0) this.parent.children.splice(idx, 1);
+        this.parent = null;
+      }
+    };
+    return el;
+  };
+
+  const count = { textContent: '' };
+  const reset = { hidden: true };
+  const table = { innerHTML: '' };
+  const body = makeEl('div');
+  body.getBoundingClientRect = () => ({ top: 0, height: 120 });
+  const row = makeEl('tr');
+  row.dataset.id = '7';
+  row.closest = (selector) => (selector === '.shoot-month-body' ? body : null);
+
+  globalThis.setTimeout = (fn) => { fn(); return 0; };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: (tag) => makeEl(tag),
+      querySelector(selector) {
+        if (selector === '#shoots-count') return count;
+        if (selector === '#btn-shoots-reset') return reset;
+        if (selector === '#shoots-table') return table;
+        return null;
+      },
+      querySelectorAll(selector) {
+        if (selector === '#shoots-table tbody tr') return [row];
+        return [];
+      }
+    }
+  });
+
+  try {
+    const deleted = [];
+    const opened = [];
+    const notices = [];
+    let refreshed = 0;
+    let confirmAnswer = false;
+    const { ShootsView } = await load('ui/shoots-view.js');
+    const view = new ShootsView({
+      api: { deleteShoot: async (id) => deleted.push(id) },
+      actions: {
+        openShoot: (id) => opened.push(id),
+        notify: (msg) => notices.push(msg),
+        notifyError: (msg) => notices.push(msg),
+        dataChanged: () => { refreshed += 1; }
+      },
+      confirm: async () => confirmAnswer,
+      today: () => new Date(2026, 11, 19, 12, 0, 0)
+    });
+    view.rows = [{ id: 7, title: 'Brand Film', shoot_date: '2026-12-19', fee: 5000, payment_status: 'unpaid', status: 'planned' }];
+    view.render();
+
+    // Swipe left past the threshold -> reveals Delete button aligned to the row
+    let prevented = false;
+    row.dispatch('touchstart', { touches: [{ clientX: 250, clientY: 50 }] });
+    row.dispatch('touchmove', {
+      touches: [{ clientX: 180, clientY: 52 }],
+      cancelable: true,
+      preventDefault() { prevented = true; }
+    });
+    row.dispatch('touchend');
+    assert.equal(prevented, true);
+    assert.equal(row.style.transform, 'translateX(-84px)');
+    assert.equal(body.children.length, 1);
+    const deleteBtn = body.children[0];
+    assert.equal(deleteBtn.style.top, '40px');
+    assert.equal(deleteBtn.style.height, '48px');
+    assert.equal(deleteBtn.style.width, '84px');
+
+    // Trailing click from swipe does not open the drawer
+    row.dispatch('click');
+    assert.deepEqual(opened, []);
+
+    // Cancel confirmation -> keeps entry and closes swipe
+    confirmAnswer = false;
+    deleteBtn.dispatch('click', { stopPropagation() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(deleted, []);
+    assert.equal(body.children.length, 0);
+
+    // Swipe again and confirm -> deletes entry and refreshes data
+    row.dispatch('touchstart', { touches: [{ clientX: 250, clientY: 50 }] });
+    row.dispatch('touchmove', { touches: [{ clientX: 150, clientY: 50 }], cancelable: true, preventDefault() {} });
+    row.dispatch('touchend');
+    confirmAnswer = true;
+    body.children[0].dispatch('click', { stopPropagation() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(deleted, [7]);
+    assert.equal(refreshed, 1);
+    assert.deepEqual(notices, ['Entry deleted']);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
