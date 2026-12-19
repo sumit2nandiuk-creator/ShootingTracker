@@ -1267,3 +1267,40 @@ test('toaster replaces the previous popup instead of stacking multiple toasts', 
     else delete globalThis.document;
   }
 });
+
+test('tabLoader keeps the loader visible until the latest tab load settles', async () => {
+  const { TabLoader } = await load('ui/tab-loader.js');
+  const classes = new Set();
+  const attrs = new Map();
+  const element = {
+    classList: {
+      add: (...names) => names.forEach((n) => classes.add(n)),
+      remove: (...names) => names.forEach((n) => classes.delete(n)),
+      contains: (name) => classes.has(name)
+    },
+    setAttribute: (k, v) => attrs.set(k, v)
+  };
+  const loader = new TabLoader({ element });
+
+  const first = loader.begin();
+  assert.equal(classes.has('is-active'), true);
+  assert.equal(attrs.get('aria-hidden'), 'false');
+
+  // A second tab starts loading before the first finishes
+  const second = loader.begin();
+  loader.end(first);
+  assert.equal(classes.has('is-active'), true);
+  assert.equal(attrs.get('aria-hidden'), 'false');
+
+  loader.end(second);
+  assert.equal(classes.has('is-active'), false);
+  assert.equal(attrs.get('aria-hidden'), 'true');
+
+  // Instant local tab clears an active loader and invalidates its token
+  const third = loader.begin();
+  loader.clear();
+  assert.equal(classes.has('is-active'), false);
+  assert.equal(attrs.get('aria-hidden'), 'true');
+  loader.end(third);
+  assert.equal(classes.has('is-active'), false);
+});

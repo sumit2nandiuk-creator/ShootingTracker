@@ -16,6 +16,7 @@ import { FilterCriteria } from './domain/filter-criteria.js';
 import { buildExportCsv, downloadText } from './domain/csv-export.js';
 import { buildExportIcs } from './domain/ics-export.js';
 import { Toaster } from './ui/toaster.js';
+import { TabLoader } from './ui/tab-loader.js';
 import { ConfirmDialog } from './ui/confirm-dialog.js';
 import { DatabaseStatus } from './ui/database-status.js';
 import { FilterBar } from './ui/filter-bar.js';
@@ -49,6 +50,7 @@ class Application {
     });
 
     this.toaster = new Toaster();
+    this.tabLoader = new TabLoader();
     this.confirmDialog = new ConfirmDialog();
     const confirm = (...args) => this.confirmDialog.ask(...args);
     this.theme = new ThemeController();
@@ -318,7 +320,11 @@ class Application {
     this.#syncFilterVisibility(view);
     this.store.update({ filters: this.filterBar.read() });
 
-    return this.refresh(false);
+    const shouldShowLoader = view !== 'profile' && document.body.classList.contains('app-ready');
+    const loadToken = shouldShowLoader ? this.tabLoader.begin() : (this.tabLoader.clear(), null);
+    const done = this.refresh(false);
+    if (loadToken === null) return done;
+    return done.finally(() => this.tabLoader.end(loadToken));
   }
 
   /** The filter bar belongs to the dashboard, and to Shoots when asked for. */
