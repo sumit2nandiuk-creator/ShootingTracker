@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=50" />
+  <link rel="stylesheet" href="css/app.css?v=51" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -140,6 +140,7 @@
           <button type="button" class="pdf-type-btn" data-pdf-type="week" aria-pressed="false">Week</button>
           <button type="button" class="pdf-type-btn active" data-pdf-type="month" aria-pressed="true">Month</button>
           <button type="button" class="pdf-type-btn" data-pdf-type="year" aria-pressed="false">Year</button>
+          <button type="button" class="pdf-type-btn" data-pdf-type="tax-year" aria-pressed="false">Tax Year (ITR)</button>
           <button type="button" class="pdf-type-btn" data-pdf-type="range" aria-pressed="false">Custom Range</button>
           <button type="button" class="pdf-type-btn" data-pdf-type="all" aria-pressed="false">All Time</button>
         </div>
@@ -160,6 +161,11 @@
             <label for="pdf-year">Select year</label>
             <select id="pdf-year"></select>
           </div>
+          <div class="pdf-field hidden" data-pdf-panel="tax-year">
+            <label for="pdf-tax-year">Financial year (Apr–Mar)</label>
+            <select id="pdf-tax-year"></select>
+          </div>
+          <span class="muted small pdf-range-note hidden" data-pdf-panel="tax-year">Form 16 / ITR-style summary with cash &amp; billed totals</span>
           <div class="pdf-field hidden" data-pdf-panel="range">
             <label for="pdf-from">From</label>
             <input type="date" id="pdf-from" />
@@ -171,13 +177,13 @@
           <span class="muted small pdf-range-note hidden" data-pdf-panel="all">Includes every recorded entry</span>
         </div>
         <div class="pdf-actions-row">
-          <label class="pdf-check">
+          <label class="pdf-check" id="pdf-exclude-wrap">
             <input type="checkbox" id="pdf-exclude-private" />
             <span>Exclude payment &amp; coordinator data</span>
           </label>
           <button type="button" id="btn-pdf-download" class="btn btn-primary pdf-download-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-            <span>Download PDF</span>
+            <span id="btn-pdf-download-label">Download PDF</span>
           </button>
         </div>
       </div>
@@ -407,6 +413,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=57"></script>
+  <script type="module" src="js/app/main.js?v=58"></script>
 </body>
 </html>

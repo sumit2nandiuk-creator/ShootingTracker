@@ -15,10 +15,17 @@ import { ShootingTrackerApi } from './data/shooting-tracker-api.js';
 import { FilterCriteria } from './domain/filter-criteria.js';
 import { buildExportCsv, downloadText } from './domain/csv-export.js';
 import { buildExportIcs } from './domain/ics-export.js';
-import { buildSchedulePdf, downloadBytes, resolveScheduleRange } from './domain/schedule-pdf.js';
+import {
+  buildSchedulePdf,
+  downloadBytes,
+  formatAyLabel,
+  formatFyLabel,
+  fyStartYearForDate,
+  resolveScheduleRange
+} from './domain/schedule-pdf.js';
+import { buildTaxReportPdf } from './domain/tax-report-pdf.js';
 import { dayKey } from './core/format.js';
 import { Toaster } from './ui/toaster.js';
-import { TabLoader } from './ui/tab-loader.js';
 import { ConfirmDialog } from './ui/confirm-dialog.js';
 import { DatabaseStatus } from './ui/database-status.js';
 import { FilterBar } from './ui/filter-bar.js';
@@ -59,7 +66,6 @@ class Application {
     });
 
     this.toaster = new Toaster();
-    this.tabLoader = new TabLoader();
     this.pdfPeriod = 'month';
     this.confirmDialog = new ConfirmDialog();
     const confirm = (...args) => this.confirmDialog.ask(...args);
@@ -348,18 +354,7 @@ class Application {
     this.filterBar.setContext(view);
     this.#syncFilterVisibility(view);
     this.store.update({ filters: this.filterBar.read() });
-
-    const loadSections = {
-      dashboard: '#view-dashboard',
-      calendar: '#cal-body',
-      shoots: '#shoots-table'
-    };
-    const section = loadSections[view] ? $(loadSections[view]) : null;
-    const shouldShowLoader = Boolean(section) && document.body.classList.contains('app-ready');
-    const loadToken = shouldShowLoader ? this.tabLoader.begin(section) : (this.tabLoader.clear(), null);
-    const done = this.refresh(false);
-    if (loadToken === null) return done;
-    return done.finally(() => this.tabLoader.end(loadToken));
+    return this.refresh(false);
   }
 
   /** The filter bar belongs to the dashboard, and to Shoots when asked for. */
@@ -464,7 +459,7 @@ class Application {
       });
     });
 
-    ['#pdf-week-date', '#pdf-month', '#pdf-year', '#pdf-from', '#pdf-to', '#pdf-exclude-private'].forEach((selector) => {
+    ['#pdf-week-date', '#pdf-month', '#pdf-year', '#pdf-tax-year', '#pdf-from', '#pdf-to', '#pdf-exclude-private'].forEach((selector) => {
       $(selector)?.addEventListener('change', () => this.#syncPdfLabels());
     });
 
@@ -496,6 +491,9 @@ class Application {
     if (pdf.month && $('#pdf-month')) $('#pdf-month').value = pdf.month;
     if (pdf.year && $('#pdf-year')?.querySelector(`option[value="${pdf.year}"]`)) {
       $('#pdf-year').value = pdf.year;
+    }
+    if (pdf.taxYear && $('#pdf-tax-year')?.querySelector(`option[value="${pdf.taxYear}"]`)) {
+      $('#pdf-tax-year').value = pdf.taxYear;
     }
     if (pdf.from && $('#pdf-from')) $('#pdf-from').value = pdf.from;
     if (pdf.to && $('#pdf-to')) $('#pdf-to').value = pdf.to;
@@ -591,6 +589,22 @@ class Application {
       yearSelect.value = yearSelect.querySelector(`option[value="${keep}"]`) ? keep : String(ty);
     }
 
+    const taxYearSelect = $('#pdf-tax-year');
+    if (taxYearSelect) {
+      const currentFy = fyStartYearForDate(today);
+      const fyYears = new Set(((meta && meta.months) || []).map((ym) => fyStartYearForDate(ym)).filter(Boolean));
+      fyYears.add(currentFy);
+      fyYears.add(currentFy - 1);
+      const minFy = Math.min(...fyYears);
+      const maxFy = Math.max(...fyYears);
+      const keepFy = taxYearSelect.value || String(currentFy);
+      taxYearSelect.innerHTML = '';
+      for (let fy = minFy; fy <= maxFy; fy += 1) {
+        taxYearSelect.innerHTML += `<option value="${fy}">${formatFyLabel(fy)} (${formatAyLabel(fy)})</option>`;
+      }
+      taxYearSelect.value = taxYearSelect.querySelector(`option[value="${keepFy}"]`) ? keepFy : String(currentFy);
+    }
+
     this.#syncPdfLabels();
   }
 
@@ -603,17 +617,28 @@ class Application {
     return (user && (user.name || user.email)) || '';
   }
 
-  /** Download a formatted A4 PDF schedule matching the selected controls. */
+  #accountHolderEmail() {
+    const { user, users = [], viewingAs } = this.store.get();
+    if (viewingAs) {
+      const target = users.find((entry) => String(entry.email).toLowerCase() === String(viewingAs).toLowerCase());
+      return (target && target.email) || viewingAs;
+    }
+    return (user && user.email) || '';
+  }
+
+  /** Download a formatted A4 PDF schedule or Tax Year (ITR) report matching the selected controls. */
   async exportSchedulePdf(button) {
     button?.blur?.();
     if (button) button.disabled = true;
     try {
       const today = dayKey(new Date());
       const filters = this.store.get().filters || FilterCriteria.empty();
-      const excludePrivate = Boolean($('#pdf-exclude-private')?.checked);
+      const isTaxReport = this.pdfPeriod === 'tax-year';
+      const excludePrivate = !isTaxReport && Boolean($('#pdf-exclude-private')?.checked);
       const weekDate = $('#pdf-week-date')?.value || today;
       const selectedMonth = $('#pdf-month')?.value || filters.month || today.slice(0, 7);
       const selectedYear = $('#pdf-year')?.value || today.slice(0, 4);
+      const taxYear = $('#pdf-tax-year')?.value || String(fyStartYearForDate(today));
       const fromDate = $('#pdf-from')?.value || '';
       const toDate = $('#pdf-to')?.value || '';
       const range = resolveScheduleRange(this.pdfPeriod, {
@@ -621,27 +646,40 @@ class Application {
         weekDate,
         selectedMonth,
         selectedYear,
+        taxYear,
         fromDate,
         toDate,
         excludePrivate
       });
 
-      const params = new URLSearchParams();
-      if (range.from) params.set('from', range.from);
-      if (range.to) params.set('to', range.to);
-      for (const key of ['coordinator', 'client', 'status', 'paymentStatus', 'type', 'q']) {
-        if (filters[key]) params.set(key, filters[key]);
-      }
-
-      const rows = await this.api.listShoots(params.toString());
-      if (!rows.length) {
-        this.toaster.info(`No entries found for ${range.title.toLowerCase()}`);
-        return;
-      }
-
-      const filterSummary = this.#buildPdfFilterSummary(filters, { excludePrivate });
       const accountHolder = this.#accountHolderName();
-      const pdfBytes = buildSchedulePdf(rows, { range, today, accountHolder, filterSummary, excludePrivate });
+      const accountEmail = this.#accountHolderEmail();
+      let pdfBytes;
+      let successMessage;
+
+      if (isTaxReport) {
+        const allShoots = await this.api.exportShoots();
+        pdfBytes = buildTaxReportPdf(allShoots, { range, today, accountHolder, accountEmail });
+        successMessage = `Downloaded ${range.fyLabel} Tax Report PDF`;
+      } else {
+        const params = new URLSearchParams();
+        if (range.from) params.set('from', range.from);
+        if (range.to) params.set('to', range.to);
+        for (const key of ['coordinator', 'client', 'status', 'paymentStatus', 'type', 'q']) {
+          if (filters[key]) params.set(key, filters[key]);
+        }
+
+        const rows = await this.api.listShoots(params.toString());
+        if (!rows.length) {
+          this.toaster.info(`No entries found for ${range.title.toLowerCase()}`);
+          return;
+        }
+
+        const filterSummary = this.#buildPdfFilterSummary(filters, { excludePrivate });
+        pdfBytes = buildSchedulePdf(rows, { range, today, accountHolder, filterSummary, excludePrivate });
+        successMessage = `Downloaded ${range.title} PDF (${rows.length} ${rows.length === 1 ? 'entry' : 'entries'})`;
+      }
+
       this.#saveReturnState({
         view: this.store.get().view || 'dashboard',
         scrollY: window.scrollY || document.documentElement?.scrollTop || 0,
@@ -650,9 +688,10 @@ class Application {
           weekDate: $('#pdf-week-date')?.value || '',
           month: $('#pdf-month')?.value || '',
           year: $('#pdf-year')?.value || '',
+          taxYear: $('#pdf-tax-year')?.value || '',
           from: fromDate,
           to: toDate,
-          excludePrivate
+          excludePrivate: Boolean($('#pdf-exclude-private')?.checked)
         },
         filters: {
           month: filters.month || '',
@@ -660,7 +699,7 @@ class Application {
         }
       });
       downloadBytes(range.filename, pdfBytes, 'application/pdf');
-      this.toaster.success(`Downloaded ${range.title} PDF (${rows.length} ${rows.length === 1 ? 'entry' : 'entries'})`);
+      this.toaster.success(successMessage);
     } catch (error) {
       this.toaster.error('PDF export failed: ' + error.message);
     } finally {
@@ -670,6 +709,17 @@ class Application {
 
   #syncPdfLabels() {
     const scopeNote = $('#pdf-scope-note');
+    const isTaxReport = this.pdfPeriod === 'tax-year';
+    const excludeInput = $('#pdf-exclude-private');
+    const excludeWrap = $('#pdf-exclude-wrap');
+    if (excludeInput) excludeInput.disabled = isTaxReport;
+    if (excludeWrap) excludeWrap.classList.toggle('is-disabled', isTaxReport);
+
+    const downloadLabel = $('#btn-pdf-download-label');
+    if (downloadLabel) {
+      downloadLabel.textContent = isTaxReport ? 'Download Tax Report PDF' : 'Download PDF';
+    }
+
     if (!scopeNote) return;
     try {
       const today = dayKey(new Date());
@@ -678,11 +728,16 @@ class Application {
         weekDate: $('#pdf-week-date')?.value || today,
         selectedMonth: $('#pdf-month')?.value || today.slice(0, 7),
         selectedYear: $('#pdf-year')?.value || today.slice(0, 4),
+        taxYear: $('#pdf-tax-year')?.value || String(fyStartYearForDate(today)),
         fromDate: $('#pdf-from')?.value || '',
         toDate: $('#pdf-to')?.value || ''
       });
-      const excludePrivate = Boolean($('#pdf-exclude-private')?.checked);
-      scopeNote.textContent = excludePrivate ? `${range.shortLabel} · Schedule only` : range.shortLabel;
+      if (isTaxReport) {
+        scopeNote.textContent = `${range.shortLabel} · Full account statement`;
+      } else {
+        const excludePrivate = Boolean(excludeInput?.checked);
+        scopeNote.textContent = excludePrivate ? `${range.shortLabel} · Schedule only` : range.shortLabel;
+      }
     } catch {
       scopeNote.textContent = 'Choose valid date range';
     }
