@@ -127,6 +127,25 @@ class ShootRepository {
   }
 
   /**
+   * Load every shoot owned by one account (no row cap) with computed payment
+   * columns, ready for live calendar subscription feeds.
+   *
+   * @param {number} ownerId
+   * @returns {Promise<object[]>}
+   */
+  async findAllByOwner(ownerId) {
+    const result = await this.database.query(
+      `${BASE_CTE}
+      SELECT ${SHOOT_COLUMNS}
+      FROM base b
+      WHERE b.owner_id = $1
+      ORDER BY b.shoot_date ASC, b.id ASC`,
+      [Number(ownerId)]
+    );
+    return result.rows;
+  }
+
+  /**
    * Load every shoot owned by one account (no row cap) with full coordinator,
    * owner and ledger summary columns, ready for a lossless database export.
    *

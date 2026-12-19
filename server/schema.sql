@@ -103,6 +103,18 @@ CREATE TABLE IF NOT EXISTS media (
 
 CREATE INDEX IF NOT EXISTS media_shoot_idx ON media (shoot_id);
 
+-- ---------- calendar feeds (live .ics subscription links) ----------
+CREATE TABLE IF NOT EXISTS calendar_feeds (
+  owner_id        INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+  token           TEXT NOT NULL,
+  include_private BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS calendar_feeds_token_uq
+  ON calendar_feeds (token);
+
 -- ---------- convergence: databases created before per-user data ----------
 -- Everything above is skipped on a database that already has the tables;
 -- these idempotent statements bring an older database up to the same shape.

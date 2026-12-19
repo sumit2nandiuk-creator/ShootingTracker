@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=51" />
+  <link rel="stylesheet" href="css/app.css?v=52" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -269,6 +269,51 @@
         <select id="viewing-select" class="viewing-select" aria-label="Whose data to view"></select>
         <p class="muted small viewing-hint">While you're looking at someone else's data, what you add or edit is saved to that account's book.</p>
       </div>
+      <div class="card" id="calendar-sync-card">
+        <div class="card-head">
+          <h3>Phone Calendar Sync</h3>
+          <span class="pill" id="cal-feed-status">Off</span>
+        </div>
+        <p class="muted small cal-sync-desc" id="cal-feed-desc">
+          Subscribe once in Apple Calendar or Google Calendar. Added, edited, and deleted entries update automatically.
+        </p>
+
+        <div id="cal-feed-off">
+          <label class="pdf-check cal-sync-check" for="cal-feed-exclude-off">
+            <input type="checkbox" id="cal-feed-exclude-off" checked />
+            <span>Exclude payment &amp; coordinator details</span>
+          </label>
+          <button id="btn-cal-feed-enable" class="btn btn-primary profile-action" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4"/></svg>
+            <span>Enable Live Sync Link</span>
+          </button>
+        </div>
+
+        <div id="cal-feed-on" hidden>
+          <label class="viewing-label" for="cal-feed-url">Private subscription link</label>
+          <input id="cal-feed-url" class="cal-sync-url" type="text" readonly aria-label="Private calendar subscription URL" />
+          <div class="cal-sync-actions">
+            <button id="btn-cal-feed-copy" class="btn btn-primary" type="button">Copy Link</button>
+            <a id="cal-feed-webcal" class="btn" href="#">Subscribe (iPhone)</a>
+          </div>
+          <label class="pdf-check cal-sync-check" for="cal-feed-exclude-on">
+            <input type="checkbox" id="cal-feed-exclude-on" checked />
+            <span>Exclude payment &amp; coordinator details</span>
+          </label>
+          <details class="cal-sync-guide">
+            <summary>How to subscribe on your phone</summary>
+            <div class="cal-sync-steps">
+              <p><b>iPhone (Apple Calendar):</b> Tap <em>Subscribe (iPhone)</em> above, or go to Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar and paste the link.</p>
+              <p><b>Android (Google Calendar):</b> Open <em>calendar.google.com</em> in a browser → next to <em>Other calendars</em> tap <strong>+</strong> → <em>From URL</em> → paste the link → <em>Add calendar</em>. It appears automatically in your phone's Google Calendar app.</p>
+              <p class="muted">Apple Calendar refreshes roughly every 15–60 min; Google Calendar refreshes every 12–24 hrs.</p>
+            </div>
+          </details>
+          <div class="cal-sync-secondary">
+            <button id="btn-cal-feed-reset" class="btn" type="button">Reset Link</button>
+            <button id="btn-cal-feed-revoke" class="btn btn-danger" type="button">Turn Off</button>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <div class="card-head"><h3>Account</h3></div>
         <div class="profile-actions">
@@ -413,6 +458,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=58"></script>
+  <script type="module" src="js/app/main.js?v=59"></script>
 </body>
 </html>

@@ -40,17 +40,19 @@ class SchemaInitializer {
   }
 
   /**
-   * @returns {Promise<{ needed: boolean, reason: 'fresh'|'pre-per-user'|'current' }>}
+   * @returns {Promise<{ needed: boolean, reason: 'fresh'|'pre-per-user'|'missing-calendar-feeds'|'current' }>}
    */
   async inspect() {
     const result = await this.database.query(
       `SELECT to_regclass('public.app_users') IS NOT NULL AS has_users,
+              to_regclass('public.calendar_feeds') IS NOT NULL AS has_feeds,
               (SELECT count(*)::int FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = 'shoots' AND column_name = 'owner_id') AS has_owner`
     );
-    const { has_users, has_owner } = result.rows[0];
+    const { has_users, has_feeds, has_owner } = result.rows[0];
     if (!has_users) return { needed: true, reason: 'fresh' };
     if (!has_owner) return { needed: true, reason: 'pre-per-user' };
+    if (!has_feeds) return { needed: true, reason: 'missing-calendar-feeds' };
     return { needed: false, reason: 'current' };
   }
 
@@ -67,7 +69,9 @@ class SchemaInitializer {
         this.logger.info(
           reason === 'fresh'
             ? 'app_users was missing — applied schema.sql'
-            : 'database predated per-user data — applied schema.sql (convergence)'
+            : reason === 'pre-per-user'
+              ? 'database predated per-user data — applied schema.sql (convergence)'
+              : 'calendar_feeds was missing — applied schema.sql'
         );
       })().catch((error) => {
         this.pending = null;

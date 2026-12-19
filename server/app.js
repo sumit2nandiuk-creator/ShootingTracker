@@ -3,6 +3,7 @@
 const express = require('express');
 const { createApiRouter } = require('./http/routes');
 const { createAuthRouter } = require('./http/routes/auth-routes');
+const { createPublicCalendarFeedRouter } = require('./http/routes/calendar-feed-routes');
 const { createStaticSite } = require('./http/static-site');
 const { createAuthenticationMiddleware } = require('./http/middleware/authentication');
 const { createDataScopeMiddleware } = require('./http/middleware/data-scope');
@@ -37,8 +38,10 @@ function createApp(container) {
   const attachDataScope = createDataScopeMiddleware(container);
   const deps = { ...container, requireUser, requireOwner };
 
-  // Sign-in endpoints are the only part of /api reachable without a session.
+  // Sign-in endpoints are the only other part of /api reachable without a session.
   app.use('/api/auth', createAuthRouter(deps));
+  // Live private .ics subscription feed — authenticated by opaque URL token.
+  app.use('/api/calendar', createPublicCalendarFeedRouter(deps));
   // Every other endpoint needs a session *and* a resolved data scope: which
   // account's data this request reads, and the account whose id writes take.
   app.use('/api', requireUser, attachDataScope, createApiRouter(deps));

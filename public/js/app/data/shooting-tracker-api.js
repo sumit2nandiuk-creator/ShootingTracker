@@ -123,6 +123,23 @@ export class ShootingTrackerApi {
     return latest;
   }
 
+  /* ---- calendar subscription feed ---- */
+  getCalendarFeed() {
+    return this.client.get('/api/calendar-feed', this.withViewing(''));
+  }
+
+  enableOrResetCalendarFeed(body = {}) {
+    return this.client.post('/api/calendar-feed', body, this.withViewing(''));
+  }
+
+  updateCalendarFeed(patch) {
+    return this.client.patch('/api/calendar-feed', patch, this.withViewing(''));
+  }
+
+  revokeCalendarFeed() {
+    return this.client.delete('/api/calendar-feed', this.withViewing(''));
+  }
+
   /* ---- access ---- */
   listUsers() {
     return this.client.get('/api/users').then((data) => data.users || []);

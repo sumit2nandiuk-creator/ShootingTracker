@@ -12,20 +12,43 @@ import { $, escapeHtml } from '../core/dom.js';
  * at — and the People-with-Access management entry.
  */
 export class ProfileView {
-  constructor({ api, actions }) {
+  constructor({ api, actions, confirm }) {
     this.api = api;
     this.actions = actions;
+    this.confirm = confirm;
+    this.feed = null;
+    this.feedBusy = false;
+    this.feedLoadSeq = 0;
   }
 
   mount() {
     $('#btn-access').addEventListener('click', () => this.actions.openAccess());
     $('#btn-signout').addEventListener('click', () => this.signOut());
     $('#viewing-select').addEventListener('change', (event) => this.actions.setViewingAs(event.target.value));
+
+    $('#btn-cal-feed-enable')?.addEventListener('click', () => this.enableCalendarFeed());
+    $('#btn-cal-feed-copy')?.addEventListener('click', () => this.copyCalendarFeedUrl());
+    $('#cal-feed-exclude-on')?.addEventListener('change', (event) => this.toggleExcludePrivate(event.target.checked));
+    $('#btn-cal-feed-reset')?.addEventListener('click', () => this.resetCalendarFeed());
+    $('#btn-cal-feed-revoke')?.addEventListener('click', () => this.revokeCalendarFeed());
   }
 
   /** The avatar carries the first letter of the account name (or its email). */
   static initial(user) {
     return String((user && (user.name || user.email)) || '?').trim().charAt(0).toUpperCase() || '?';
+  }
+
+  /**
+   * Build the absolute subscription URL and Apple `webcal://` equivalent.
+   *
+   * @param {string|null} feedPath relative path returned by the API
+   * @param {string} [origin] browser origin (injectable for tests)
+   */
+  static feedUrls(feedPath, origin = window.location.origin) {
+    if (!feedPath) return { httpsUrl: '', webcalUrl: '' };
+    const httpsUrl = `${String(origin).replace(/\/+$/, '')}${feedPath}`;
+    const webcalUrl = httpsUrl.replace(/^https?:\/\//i, 'webcal://');
+    return { httpsUrl, webcalUrl };
   }
 
   /**
@@ -46,6 +69,19 @@ export class ProfileView {
     $('#profile-role').classList.toggle('owner', Boolean(isOwner));
     // the viewing switch is an owner's tool; members see their own data only
     $('#viewing-card').hidden = !isOwner;
+
+    const desc = $('#cal-feed-desc');
+    if (desc) {
+      const other = isOwner && viewingAs && viewingAs.toLowerCase() !== String((user && user.email) || '').toLowerCase();
+      if (other) {
+        const target = (users || []).find((entry) => String(entry.email).toLowerCase() === viewingAs.toLowerCase());
+        const name = (target && (target.name || target.email)) || viewingAs;
+        desc.textContent = `Manage ${name}'s private live calendar link. Added, edited, and deleted entries update automatically.`;
+      } else {
+        desc.textContent =
+          'Subscribe once in Apple Calendar or Google Calendar. Added, edited, and deleted entries update automatically.';
+      }
+    }
 
     // managing access is an owner's job — for members the entry point is not
     // just hidden, it is gone from the page
@@ -70,6 +106,171 @@ export class ProfileView {
     select.value = viewingAs || '';
     // a restored choice that no longer matches an option snaps back to "me"
     if (select.value !== (viewingAs || '')) select.value = '';
+  }
+
+  /** Fetch the scoped account's current live calendar feed status. */
+  async loadCalendarFeed() {
+    if (!$('#calendar-sync-card')) return;
+    const seq = ++this.feedLoadSeq;
+    try {
+      const feed = await this.api.getCalendarFeed();
+      if (seq !== this.feedLoadSeq) return;
+      this.feed = feed;
+      this.renderCalendarFeed(feed);
+    } catch (error) {
+      if (seq !== this.feedLoadSeq) return;
+      this.#notifyError(`Calendar sync: ${error.message}`);
+    }
+  }
+
+  renderCalendarFeed(feed) {
+    const enabled = Boolean(feed && feed.enabled && feed.feedPath);
+    const pill = $('#cal-feed-status');
+    if (pill) {
+      pill.textContent = enabled ? 'Live' : 'Off';
+      pill.classList.toggle('live', enabled);
+    }
+    const offPane = $('#cal-feed-off');
+    const onPane = $('#cal-feed-on');
+    if (offPane) offPane.hidden = enabled;
+    if (onPane) onPane.hidden = !enabled;
+
+    if (!enabled) {
+      const urlInput = $('#cal-feed-url');
+      if (urlInput) urlInput.value = '';
+      const webcalLink = $('#cal-feed-webcal');
+      if (webcalLink) webcalLink.setAttribute('href', '#');
+      return;
+    }
+    const { httpsUrl, webcalUrl } = ProfileView.feedUrls(feed.feedPath);
+    const urlInput = $('#cal-feed-url');
+    if (urlInput) urlInput.value = httpsUrl;
+    const webcalLink = $('#cal-feed-webcal');
+    if (webcalLink) webcalLink.setAttribute('href', webcalUrl);
+    const excludeToggle = $('#cal-feed-exclude-on');
+    if (excludeToggle) excludeToggle.checked = !feed.includePrivate;
+  }
+
+  async enableCalendarFeed() {
+    if (this.feedBusy) return;
+    const excludeChecked = Boolean($('#cal-feed-exclude-off')?.checked);
+    this.#setFeedBusy(true);
+    try {
+      this.feed = await this.api.enableOrResetCalendarFeed({ includePrivate: !excludeChecked });
+      this.renderCalendarFeed(this.feed);
+      this.#notify('Live calendar link ready — tap Copy Link or Subscribe (iPhone).');
+    } catch (error) {
+      this.#notifyError(`Could not enable calendar sync: ${error.message}`);
+    } finally {
+      this.#setFeedBusy(false);
+    }
+  }
+
+  async toggleExcludePrivate(excludeChecked) {
+    if (this.feedBusy || !this.feed?.enabled) return;
+    this.#setFeedBusy(true);
+    const toggle = $('#cal-feed-exclude-on');
+    try {
+      this.feed = await this.api.updateCalendarFeed({ includePrivate: !excludeChecked });
+      this.renderCalendarFeed(this.feed);
+      this.#notify(
+        excludeChecked
+          ? 'Payment & coordinator details excluded from calendar feed.'
+          : 'Payment & coordinator details included in calendar feed.'
+      );
+    } catch (error) {
+      if (toggle) toggle.checked = !excludeChecked;
+      this.#notifyError(`Could not update calendar privacy: ${error.message}`);
+    } finally {
+      this.#setFeedBusy(false);
+    }
+  }
+
+  async copyCalendarFeedUrl() {
+    const url = $('#cal-feed-url')?.value || '';
+    if (!url) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+      } else {
+        this.#fallbackCopy(url);
+      }
+      this.#notify('Calendar sync link copied.');
+    } catch {
+      try {
+        this.#fallbackCopy(url);
+        this.#notify('Calendar sync link copied.');
+      } catch {
+        this.#notifyError('Could not copy automatically — select the link and copy it.');
+      }
+    }
+  }
+
+  async resetCalendarFeed() {
+    if (this.feedBusy || !this.feed?.enabled) return;
+    const ok = await this.confirm(
+      'Resetting creates a new private link and immediately stops the old link from syncing on any phone already subscribed.',
+      { title: 'Reset calendar link?', confirmLabel: 'Reset link' }
+    );
+    if (!ok) return;
+    this.#setFeedBusy(true);
+    try {
+      this.feed = await this.api.enableOrResetCalendarFeed({
+        includePrivate: Boolean(this.feed.includePrivate)
+      });
+      this.renderCalendarFeed(this.feed);
+      this.#notify('Link reset — subscribe again with the new link.');
+    } catch (error) {
+      this.#notifyError(`Could not reset link: ${error.message}`);
+    } finally {
+      this.#setFeedBusy(false);
+    }
+  }
+
+  async revokeCalendarFeed() {
+    if (this.feedBusy || !this.feed?.enabled) return;
+    const ok = await this.confirm(
+      'Turning off calendar sync immediately revokes the private link. Phones already subscribed will stop receiving updates.',
+      { title: 'Turn off calendar sync?', confirmLabel: 'Turn off' }
+    );
+    if (!ok) return;
+    this.#setFeedBusy(true);
+    try {
+      this.feed = await this.api.revokeCalendarFeed();
+      this.renderCalendarFeed(this.feed);
+      this.#notify('Calendar sync turned off.');
+    } catch (error) {
+      this.#notifyError(`Could not turn off calendar sync: ${error.message}`);
+    } finally {
+      this.#setFeedBusy(false);
+    }
+  }
+
+  #setFeedBusy(busy) {
+    this.feedBusy = busy;
+    for (const id of ['btn-cal-feed-enable', 'btn-cal-feed-reset', 'btn-cal-feed-revoke', 'cal-feed-exclude-on']) {
+      const el = $(`#${id}`);
+      if (el) el.disabled = busy;
+    }
+  }
+
+  #fallbackCopy(text) {
+    const input = $('#cal-feed-url');
+    if (input) {
+      input.focus();
+      input.select();
+      input.setSelectionRange(0, text.length);
+      if (document.execCommand('copy')) return;
+    }
+    throw new Error('Clipboard unavailable');
+  }
+
+  #notify(message) {
+    if (this.actions && typeof this.actions.notify === 'function') this.actions.notify(message);
+  }
+
+  #notifyError(message) {
+    if (this.actions && typeof this.actions.notifyError === 'function') this.actions.notifyError(message);
   }
 
   async signOut() {
