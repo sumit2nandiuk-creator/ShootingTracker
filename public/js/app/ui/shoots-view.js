@@ -3,6 +3,23 @@ import { dayKey, formatDate, formatMoney, formatMonth, formatShortDate, daySpan 
 import { paymentLabel, statusPill } from '../domain/shoot-status.js';
 import { animateDisclosure } from '../core/motion.js';
 
+const TRASH_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+export const SWIPE_ACTION_WIDTH = 84;
+export const SWIPE_OPEN_THRESHOLD = 42;
+export const SWIPE_LOCK_PX = 10;
+
+/** Clamp a row's horizontal swipe offset into `[-SWIPE_ACTION_WIDTH, 0]`. */
+export function clampSwipeOffset(deltaX, baseOffset = 0) {
+  return Math.max(-SWIPE_ACTION_WIDTH, Math.min(0, baseOffset + deltaX));
+}
+
+/** Whether releasing at `offset` should snap the Delete button open. */
+export function shouldOpenSwipe(offset) {
+  return offset <= -SWIPE_OPEN_THRESHOLD;
+}
+
 /**
  * The shoots list, grouped into collapsible months.
  *
@@ -10,17 +27,22 @@ import { animateDisclosure } from '../core/motion.js';
  * do not each refetch.
  */
 export class ShootsView {
-  constructor({ api, actions, today = () => new Date() }) {
+  constructor({ api, actions, confirm = async () => false, today = () => new Date() }) {
     this.api = api;
     this.actions = actions;
+    this.confirm = confirm;
     this.today = today;
     this.rows = [];
     this.expandAll = false;
+    this.openSwipe = null;
   }
 
   mount() {
     $('#btn-shoots-reset').addEventListener('click', () => this.actions.resetFilters());
     $('#btn-shoots-filter').addEventListener('click', () => this.actions.toggleFilters());
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('resize', () => this.#closeSwipe({ animate: false }), { passive: true });
+    }
   }
 
   /** @param {import('../domain/filter-criteria.js').FilterCriteria} filters */
@@ -41,6 +63,7 @@ export class ShootsView {
   }
 
   render() {
+    this.#closeSwipe({ animate: false });
     $('#shoots-count').textContent = `${this.rows.length} shown`;
     this.syncResetButton();
 
@@ -57,6 +80,7 @@ export class ShootsView {
     const todayKey = dayKey(now);
     const currentMonth = todayKey.slice(0, 7);
     const groups = groupByMonth(this.rows);
+    const byId = new Map(this.rows.map((shoot) => [Number(shoot.id), shoot]));
 
     wrap.innerHTML = [...groups.entries()]
       .map(
@@ -68,10 +92,165 @@ export class ShootsView {
       )
       .join('');
 
-    $$('#shoots-table tbody tr').forEach((row) =>
-      row.addEventListener('click', () => this.actions.openShoot(+row.dataset.id))
+    $$('#shoots-table tbody tr').forEach((row) => {
+      const shoot = byId.get(Number(row.dataset.id));
+      const body = row.closest ? row.closest('.shoot-month-body') : null;
+      row.addEventListener('click', () => {
+        if (row.dataset.swipedAt && Date.now() - Number(row.dataset.swipedAt) < 350) return;
+        if (this.openSwipe && this.openSwipe.row === row) {
+          this.#closeSwipe();
+          return;
+        }
+        if (this.openSwipe) this.#closeSwipe();
+        this.actions.openShoot(+row.dataset.id);
+      });
+      if (shoot && body && row.addEventListener) this.#attachSwipe(row, body, shoot);
+    });
+    $$('#shoots-table details.shoot-month').forEach((group) => {
+      animateDisclosure(group);
+      if (group.addEventListener) {
+        group.addEventListener('toggle', () => {
+          if (!group.open) this.#closeSwipe({ animate: false });
+        });
+      }
+    });
+  }
+
+  #createDeleteButton(row, body, shoot) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'swipe-delete-action';
+    button.setAttribute('aria-label', `Delete ${shoot.title}`);
+    button.innerHTML = `${TRASH_ICON}<span>Delete</span>`;
+
+    const rowRect = row.getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    button.style.top = `${rowRect.top - bodyRect.top}px`;
+    button.style.height = `${rowRect.height}px`;
+    button.style.width = '0px';
+
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      if (button.disabled) return;
+      button.disabled = true;
+      const confirmed = await this.confirm(`Delete “${shoot.title}”? Its payments will be removed too.`, {
+        title: 'Delete this entry?',
+        confirmLabel: 'Delete'
+      });
+      if (!confirmed) {
+        button.disabled = false;
+        this.#closeSwipe();
+        return;
+      }
+      try {
+        await this.api.deleteShoot(shoot.id);
+        this.#closeSwipe({ animate: false });
+        this.actions.notify('Entry deleted');
+        this.actions.dataChanged();
+      } catch (error) {
+        button.disabled = false;
+        this.actions.notifyError('Delete failed: ' + error.message);
+      }
+    });
+    body.appendChild(button);
+    return button;
+  }
+
+  #closeSwipe({ animate = true } = {}) {
+    const active = this.openSwipe;
+    if (!active) return;
+    this.openSwipe = null;
+    const { row, button } = active;
+    row.classList.remove('is-swiping');
+    button.classList.remove('is-swiping');
+    if (animate) {
+      row.classList.add('is-swiped-reset');
+      row.style.transform = '';
+      button.style.width = '0px';
+      setTimeout(() => {
+        if (!this.openSwipe || this.openSwipe.row !== row) {
+          row.classList.remove('is-swiped-reset');
+        }
+        button.remove();
+      }, 200);
+    } else {
+      row.classList.remove('is-swiped-reset');
+      row.style.transform = '';
+      button.remove();
+    }
+  }
+
+  #attachSwipe(row, body, shoot) {
+    let startX = 0;
+    let startY = 0;
+    let baseOffset = 0;
+    let offset = 0;
+    let locked = null;
+    let moved = false;
+    let button = null;
+
+    row.addEventListener(
+      'touchstart',
+      (event) => {
+        if (!event.touches || event.touches.length !== 1) return;
+        if (this.openSwipe && this.openSwipe.row !== row) this.#closeSwipe();
+        startX = event.touches[0].clientX;
+        startY = event.touches[0].clientY;
+        baseOffset = this.openSwipe && this.openSwipe.row === row ? -SWIPE_ACTION_WIDTH : 0;
+        offset = baseOffset;
+        locked = null;
+        moved = false;
+        button = this.openSwipe && this.openSwipe.row === row ? this.openSwipe.button : null;
+      },
+      { passive: true }
     );
-    $$('#shoots-table details.shoot-month').forEach((group) => animateDisclosure(group));
+
+    row.addEventListener(
+      'touchmove',
+      (event) => {
+        if (!event.touches || event.touches.length !== 1 || locked === 'y') return;
+        const dx = event.touches[0].clientX - startX;
+        const dy = event.touches[0].clientY - startY;
+        if (!locked) {
+          if (Math.abs(dx) < SWIPE_LOCK_PX && Math.abs(dy) < SWIPE_LOCK_PX) return;
+          locked = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+          if (locked === 'y') return;
+        }
+        const nextOffset = clampSwipeOffset(dx, baseOffset);
+        if (nextOffset === 0 && baseOffset === 0 && dx > 0) return;
+        if (event.cancelable) event.preventDefault();
+        moved = true;
+        offset = nextOffset;
+        if (!button) button = this.#createDeleteButton(row, body, shoot);
+        row.classList.remove('is-swiped-reset');
+        row.classList.add('is-swiping');
+        button.classList.add('is-swiping');
+        row.style.transform = `translateX(${offset}px)`;
+        button.style.width = `${Math.abs(offset)}px`;
+      },
+      { passive: false }
+    );
+
+    const finish = () => {
+      if (!moved) return;
+      row.dataset.swipedAt = String(Date.now());
+      row.classList.remove('is-swiping');
+      if (button) button.classList.remove('is-swiping');
+      if (shouldOpenSwipe(offset) && button) {
+        row.classList.add('is-swiped-reset');
+        row.style.transform = `translateX(-${SWIPE_ACTION_WIDTH}px)`;
+        button.style.width = `${SWIPE_ACTION_WIDTH}px`;
+        this.openSwipe = { row, body, button, shoot };
+      } else if (button) {
+        this.openSwipe = { row, body, button, shoot };
+        this.#closeSwipe();
+      }
+      button = null;
+      moved = false;
+    };
+
+    row.addEventListener('touchend', finish, { passive: true });
+    row.addEventListener('touchcancel', finish, { passive: true });
   }
 }
 
