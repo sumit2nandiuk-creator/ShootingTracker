@@ -19,15 +19,21 @@ const FULL_COLS = Object.freeze({
   status: { x: MARGIN_X + 455, w: 68 }
 });
 
-const PALETTE = Object.freeze({
+export const PDF_LAYOUT = Object.freeze({
+  pageW: PAGE_W,
+  pageH: PAGE_H,
+  marginX: MARGIN_X,
+  contentW: CONTENT_W,
+  footerY: FOOTER_Y,
+  maxContentY: MAX_CONTENT_Y
+});
+
+export const PDF_PALETTE = Object.freeze({
   primary: '#7c3aed',
   primaryDark: '#5b21b6',
   primaryGlow: '#8b5cf6',
   primarySoft: '#f3f1fb',
   primaryBorder: '#c4b5fd',
-  slateHero: '#1e1b4b',
-  slateRing: '#312e81',
-  slateRingSoft: '#3730a3',
   todayBg: '#f5f2ff',
   zebraBg: '#faf9fd',
   surface: '#ffffff',
@@ -58,6 +64,8 @@ const PALETTE = Object.freeze({
   violetText: '#6d28d9'
 });
 
+const PALETTE = PDF_PALETTE;
+
 /**
  * Available schedule PDF report modes on the Home tab.
  */
@@ -66,6 +74,7 @@ export const PDF_PERIODS = Object.freeze([
   'next-week',
   'month',
   'year',
+  'tax-year',
   'range',
   'upcoming',
   'all'
@@ -101,7 +110,7 @@ function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function formatDisplayDate(key) {
+export function formatDisplayDate(key) {
   if (!key) return '';
   const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
   if (!y || !m || !d) return String(key);
@@ -116,10 +125,29 @@ function formatShortDateWithDay(key) {
   return `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${String(y).slice(-2)} (${weekday})`;
 }
 
-function formatShortDayMonth(key) {
+export function formatShortDayMonth(key) {
   const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
   if (!y || !m || !d) return String(key);
   return `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${String(y).slice(-2)}`;
+}
+
+/** Indian financial year start year (Apr-Mar): e.g. 2026-12-19 -> 2026, 2027-02-10 -> 2026. */
+export function fyStartYearForDate(dateKey) {
+  const [y, m] = String(dateKey || '').slice(0, 7).split('-').map(Number);
+  if (!y || !m) return 0;
+  return m >= 4 ? y : y - 1;
+}
+
+/** Format Indian Financial Year label: `2026` -> `FY 2026-27`. */
+export function formatFyLabel(startYear) {
+  const y = Number(startYear);
+  return `FY ${y}-${String(y + 1).slice(-2)}`;
+}
+
+/** Format Indian Assessment Year label: `2026` -> `AY 2027-28`. */
+export function formatAyLabel(startYear) {
+  const y = Number(startYear);
+  return `AY ${y + 1}-${String(y + 2).slice(-2)}`;
 }
 
 function dateTileParts(key) {
@@ -144,7 +172,7 @@ function formatTime12(value) {
   return `${hour12}:${minutes.slice(0, 2)} ${suffix}`;
 }
 
-function formatPdfMoney(value) {
+export function formatPdfMoney(value) {
   const n = Math.round(Number(value) || 0);
   const sign = n < 0 ? '-' : '';
   return `${sign}Rs. ${Math.abs(n).toLocaleString('en-IN')}`;
@@ -164,12 +192,13 @@ function withFilenameSuffix(baseName, excludePrivate) {
  * Resolve a schedule report mode and optional user selection into inclusive
  * `from`/`to` bounds, display title, badge text, date range label, and filename.
  *
- * @param {'week'|'next-week'|'month'|'year'|'range'|'upcoming'|'all'} period
+ * @param {'week'|'next-week'|'month'|'year'|'tax-year'|'range'|'upcoming'|'all'} period
  * @param {{
  *   today: string,
  *   weekDate?: string,
  *   selectedMonth?: string,
  *   selectedYear?: string|number,
+ *   taxYear?: string|number,
  *   fromDate?: string,
  *   toDate?: string,
  *   excludePrivate?: boolean
@@ -182,6 +211,7 @@ export function resolveScheduleRange(
     weekDate = '',
     selectedMonth = '',
     selectedYear = '',
+    taxYear = '',
     fromDate = '',
     toDate = '',
     excludePrivate = false
@@ -189,6 +219,7 @@ export function resolveScheduleRange(
 ) {
   const validMonth = ISO_MONTH.test(selectedMonth) ? selectedMonth : '';
   const validYear = ISO_YEAR.test(String(selectedYear || '')) ? Number(selectedYear) : 0;
+  const validTaxYear = ISO_YEAR.test(String(taxYear || '')) ? Number(taxYear) : 0;
   const [ty, tm] = today.split('-').map(Number);
 
   if (period === 'week' || period === 'next-week') {
@@ -240,6 +271,27 @@ export function resolveScheduleRange(
       rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
       shortLabel: String(y),
       filename: withFilenameSuffix(`Income-Tracker-Yearly-${y}`, excludePrivate)
+    };
+  }
+
+  if (period === 'tax-year') {
+    const startYear = validTaxYear || fyStartYearForDate(today) || ty;
+    const from = `${startYear}-04-01`;
+    const to = `${startYear + 1}-03-31`;
+    const fyLabel = formatFyLabel(startYear);
+    const ayLabel = formatAyLabel(startYear);
+    return {
+      period,
+      taxStartYear: startYear,
+      fyLabel,
+      ayLabel,
+      from,
+      to,
+      title: `Tax Report ${fyLabel}`,
+      badge: `${fyLabel} | ${ayLabel}`,
+      rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
+      shortLabel: `${fyLabel} (${ayLabel})`,
+      filename: `Income-Tracker-Tax-Report-${fyLabel.replace(/\s+/g, '-')}.pdf`
     };
   }
 
@@ -326,14 +378,14 @@ function charWidthFactor(ch, bold) {
   return bold ? 0.57 : 0.53;
 }
 
-function estimateTextWidth(text, size, bold = false) {
+export function estimateTextWidth(text, size, bold = false) {
   const clean = sanitizePdfText(text);
   let sum = 0;
   for (let i = 0; i < clean.length; i += 1) sum += charWidthFactor(clean[i], bold);
   return sum * size;
 }
 
-function truncateText(text, maxWidth, size, bold = false) {
+export function truncateText(text, maxWidth, size, bold = false) {
   const clean = sanitizePdfText(text);
   if (estimateTextWidth(clean, size, bold) <= maxWidth) return clean;
   const ellipsis = '...';
@@ -344,7 +396,7 @@ function truncateText(text, maxWidth, size, bold = false) {
   return result ? result + ellipsis : '';
 }
 
-function wrapText(text, maxWidth, size, bold = false, maxLines = 2) {
+export function wrapText(text, maxWidth, size, bold = false, maxLines = 2) {
   const clean = sanitizePdfText(text);
   if (!clean) return [];
   const words = clean.split(' ');
@@ -387,7 +439,7 @@ function f(num) {
 }
 
 /** Tiny fluent canvas producing PDF 1.4 vector + text commands. */
-class PageCanvas {
+export class PageCanvas {
   constructor() {
     this.ops = [];
   }
@@ -482,24 +534,6 @@ class PageCanvas {
     this.circle(wx + ww * 0.73, wy + wh * 0.67, 1.3, { fill: PALETTE.primary });
   }
 
-  /** Clean vector calendar mark for the shareable schedule itinerary layout. */
-  calendarBadge(x, top, size) {
-    this.roundedRect(x, top, size, size, size * 0.28, { fill: '#ffffff' });
-    const p = size * 0.25;
-    const cx = x + p;
-    const cy = top + p + 2;
-    const cw = size - p * 2;
-    const ch = size - p * 2 - 2;
-    this.roundedRect(cx, cy, cw, ch, 2.2, { stroke: PALETTE.slateHero, lineWidth: 1.35 });
-    this.rect(cx, cy, cw, ch * 0.34, { fill: PALETTE.primary });
-    this.line(cx + cw * 0.28, cy - 2.3, cx + cw * 0.28, cy + 1.6, PALETTE.slateHero, 1.3);
-    this.line(cx + cw * 0.72, cy - 2.3, cx + cw * 0.72, cy + 1.6, PALETTE.slateHero, 1.3);
-    this.circle(cx + cw * 0.32, cy + ch * 0.62, 1.15, { fill: PALETTE.slateHero });
-    this.circle(cx + cw * 0.68, cy + ch * 0.62, 1.15, { fill: PALETTE.primary });
-    this.circle(cx + cw * 0.32, cy + ch * 0.82, 1.15, { fill: PALETTE.primary });
-    this.circle(cx + cw * 0.68, cy + ch * 0.82, 1.15, { fill: PALETTE.slateHero });
-  }
-
   toStream() {
     return this.ops.join('\n');
   }
@@ -573,7 +607,7 @@ function isRowOnToday(row, today) {
 /* FULL FINANCIAL LEDGER LAYOUT (default)                                     */
 /* ========================================================================== */
 
-function drawHeroBanner(canvas, range, { generatedOn, filterSummary, accountHolder }) {
+export function drawHeroBanner(canvas, range, { generatedOn, filterSummary = '', accountHolder = '', kicker = 'INCOME TRACKER' }) {
   const top = 28;
   const h = filterSummary ? 98 : 86;
   const headline = accountHolder || range.title;
@@ -585,7 +619,7 @@ function drawHeroBanner(canvas, range, { generatedOn, filterSummary, accountHold
   canvas.circle(MARGIN_X + CONTENT_W - 148, top + h * 0.25, 11, { fill: PALETTE.primaryGlow });
 
   canvas.walletBadge(MARGIN_X + 18, top + 20, 34);
-  canvas.text('INCOME TRACKER', MARGIN_X + 62, top + 31, { size: 7.5, bold: true, color: '#ddd6fe' });
+  canvas.text(kicker, MARGIN_X + 62, top + 31, { size: 7.5, bold: true, color: '#ddd6fe' });
   canvas.text(truncateText(headline, 245, 17, true), MARGIN_X + 62, top + 51, {
     size: 17,
     bold: true,
@@ -675,7 +709,7 @@ function drawKpiRow(canvas, stats, top) {
   return top + cardH;
 }
 
-function drawContinuationHeader(canvas, range, accountHolder) {
+export function drawContinuationHeader(canvas, range, accountHolder) {
   const title = accountHolder || 'Income Tracker';
   canvas.rect(MARGIN_X, 28, 3, 20, { fill: PALETTE.primary });
   canvas.text(truncateText(title, 260, 9.8, true), MARGIN_X + 9, 41, {
@@ -855,7 +889,7 @@ function drawTotalsBar(canvas, stats, top) {
   return top + h;
 }
 
-function drawFooter(canvas, range, accountHolder, fallbackBrand, pageNum, totalPages) {
+export function drawFooter(canvas, range, accountHolder, fallbackBrand, pageNum, totalPages) {
   canvas.line(MARGIN_X, FOOTER_Y, MARGIN_X + CONTENT_W, FOOTER_Y, PALETTE.line, 0.55);
   const left = `${accountHolder || fallbackBrand}  |  ${range.rangeLabel}`;
   canvas.text(truncateText(left, 420, 6.8, false), MARGIN_X, FOOTER_Y + 13, {
@@ -912,58 +946,8 @@ function buildFullSchedulePages(sorted, stats, groups, { range, today, accountHo
 
 /* ========================================================================== */
 /* EDITORIAL EVENT-CARD ITINERARY LAYOUT (excludePrivate: true)               */
-/* Completely distinct from the financial ledger table so no blank gaps show. */
+/* Uses the same branded header as the full report with a card-grid body.     */
 /* ========================================================================== */
-
-function drawScheduleHeroBanner(canvas, range, { generatedOn, filterSummary, accountHolder }) {
-  const top = 28;
-  const h = filterSummary ? 96 : 84;
-  const headline = accountHolder || range.title;
-
-  canvas.roundedRect(MARGIN_X, top, CONTENT_W, h, 10, { fill: PALETTE.slateHero });
-  canvas.circle(MARGIN_X + CONTENT_W - 72, top + h * 0.45, 34, { fill: PALETTE.slateRing });
-  canvas.circle(MARGIN_X + CONTENT_W - 142, top + h * 0.85, 22, { fill: PALETTE.slateRingSoft });
-  canvas.roundedRect(MARGIN_X + 12, top + 16, 3.2, h - 32 - (filterSummary ? 18 : 0), 1.6, { fill: PALETTE.primaryGlow });
-
-  canvas.calendarBadge(MARGIN_X + 24, top + 20, 34);
-  canvas.text('SCHEDULE', MARGIN_X + 68, top + 31, { size: 7.5, bold: true, color: '#c4b5fd' });
-  canvas.text(truncateText(headline, 240, 17, true), MARGIN_X + 68, top + 51, {
-    size: 17,
-    bold: true,
-    color: '#ffffff'
-  });
-
-  const badgeText = range.badge;
-  const badgeW = Math.max(66, estimateTextWidth(badgeText, 7.2, true) + 18);
-  const badgeX = MARGIN_X + CONTENT_W - 18 - badgeW;
-  canvas.roundedRect(badgeX, top + 18, badgeW, 18, 9, { fill: '#ffffff' });
-  canvas.text(badgeText, badgeX + badgeW / 2, top + 30, {
-    size: 7.2,
-    bold: true,
-    color: PALETTE.slateHero,
-    align: 'center'
-  });
-
-  canvas.text(range.rangeLabel, MARGIN_X + CONTENT_W - 18, top + 52, {
-    size: 9,
-    bold: true,
-    color: '#f8fafc',
-    align: 'right'
-  });
-  canvas.text(`Updated ${formatDisplayDate(generatedOn)}`, MARGIN_X + CONTENT_W - 18, top + 65, {
-    size: 7.2,
-    color: '#cbd5e1',
-    align: 'right'
-  });
-
-  if (filterSummary) {
-    const cleanFilter = truncateText(`Filtered by: ${filterSummary}`, CONTENT_W - 36, 7.4, false);
-    canvas.line(MARGIN_X + 18, top + 74, MARGIN_X + CONTENT_W - 18, top + 74, '#475569', 0.5);
-    canvas.text(cleanFilter, MARGIN_X + 18, top + 87, { size: 7.4, color: '#e2e8f0' });
-  }
-
-  return top + h;
-}
 
 function drawScheduleSummaryStrip(canvas, stats, top) {
   const h = 30;
@@ -1013,25 +997,6 @@ function drawScheduleSummaryStrip(canvas, stats, top) {
   return top + h;
 }
 
-function drawScheduleContinuationHeader(canvas, range, accountHolder) {
-  const title = accountHolder || 'Schedule';
-  canvas.rect(MARGIN_X, 28, 3, 20, { fill: PALETTE.slateHero });
-  canvas.text(truncateText(title, 220, 9.8, true), MARGIN_X + 9, 41, {
-    size: 9.8,
-    bold: true,
-    color: PALETTE.ink
-  });
-  const tagX = MARGIN_X + 9 + Math.min(220, estimateTextWidth(title, 9.8, true)) + 8;
-  canvas.pill('SCHEDULE', tagX, 32, 46, 11.5, { bg: PALETTE.violetBg, color: PALETTE.primaryDark });
-  canvas.text(truncateText(range.rangeLabel, 210, 7.6, false), MARGIN_X + CONTENT_W, 41, {
-    size: 7.6,
-    color: PALETTE.muted,
-    align: 'right'
-  });
-  canvas.line(MARGIN_X, 53, MARGIN_X + CONTENT_W, 53, PALETTE.line, 0.7);
-  return 66;
-}
-
 function drawScheduleMonthHeader(canvas, ym, count, top) {
   const heading = monthHeading(ym);
   const pillLabel = `${count} ${count === 1 ? 'event' : 'events'}`;
@@ -1041,7 +1006,7 @@ function drawScheduleMonthHeader(canvas, ym, count, top) {
   canvas.text(heading, MARGIN_X, top + 12.5, {
     size: 8.2,
     bold: true,
-    color: PALETTE.slateHero
+    color: PALETTE.primaryDark
   });
   const ruleStart = MARGIN_X + estimateTextWidth(heading, 8.2, true) + 10;
   if (ruleStart < pillX - 8) {
@@ -1092,7 +1057,7 @@ function drawDateTearOffTile(canvas, dateKey, x, top, w, h, { isToday, isDone })
     ? { fill: PALETTE.primary, stroke: PALETTE.primary, topColor: '#ede9fe', dayColor: '#ffffff', monColor: '#ddd6fe' }
     : isDone
       ? { fill: PALETTE.greenSoft, stroke: PALETTE.greenBorder, topColor: PALETTE.greenText, dayColor: PALETTE.greenText, monColor: PALETTE.greenText }
-      : { fill: PALETTE.violetSoft, stroke: PALETTE.violetBorder, topColor: PALETTE.primaryDark, dayColor: PALETTE.slateHero, monColor: PALETTE.primaryDark };
+      : { fill: PALETTE.violetSoft, stroke: PALETTE.violetBorder, topColor: PALETTE.primaryDark, dayColor: PALETTE.ink, monColor: PALETTE.primaryDark };
 
   canvas.roundedRect(x, top, w, h, 7, { fill: style.fill, stroke: style.stroke, lineWidth: 0.6 });
   canvas.text(dow, x + w / 2, top + 9.6, { size: 5.5, bold: true, color: style.topColor, align: 'center' });
@@ -1209,13 +1174,13 @@ function buildCleanSchedulePages(sorted, stats, groups, { range, today, accountH
   let canvas = new PageCanvas();
   pages.push(canvas);
 
-  let y = drawScheduleHeroBanner(canvas, range, { generatedOn: today, filterSummary, accountHolder });
+  let y = drawHeroBanner(canvas, range, { generatedOn: today, filterSummary, accountHolder });
   y = drawScheduleSummaryStrip(canvas, stats, y + 12) + 16;
 
   const newPage = () => {
     canvas = new PageCanvas();
     pages.push(canvas);
-    y = drawScheduleContinuationHeader(canvas, range, accountHolder);
+    y = drawContinuationHeader(canvas, range, accountHolder);
   };
 
   if (!sorted.length) {
@@ -1279,7 +1244,7 @@ function buildCleanSchedulePages(sorted, stats, groups, { range, today, accountH
   drawScheduleClosingBar(canvas, stats, today, y + 4);
 
   const totalPages = pages.length;
-  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Schedule', i + 1, totalPages));
+  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Income Tracker', i + 1, totalPages));
   return pages;
 }
 
@@ -1293,7 +1258,7 @@ function toLatin1Bytes(str) {
   return bytes;
 }
 
-function assemblePdf(streams) {
+export function assemblePdf(streams) {
   const pageCount = streams.length;
   const objects = [];
   const kids = [];

@@ -315,6 +315,8 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 .pdf-check input[type="checkbox"]:focus-visible {
   outline: none; border-color: var(--accent); box-shadow: var(--focus-ring);
 }
+.pdf-check.is-disabled { opacity: .48; cursor: not-allowed; }
+.pdf-check.is-disabled input[type="checkbox"] { cursor: not-allowed; }
 .pdf-download-btn {
   display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px;
   font-weight: 650; white-space: nowrap;
@@ -1103,25 +1105,6 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 }
 .app-loader-badge svg { width: 24px; height: 24px; }
 @keyframes badge-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
-
-/* ---------- section loader ----------
-   Mirrors the boot splash mark strictly inside the section whose data is
-   loading — never full-page — leaving header, toolbars, filters and dock
-   visible and interactive. */
-.section-loading { position: relative; min-height: 240px; }
-.section-loader {
-  position: absolute; inset: 0; z-index: 10;
-  display: flex; align-items: flex-start; justify-content: center;
-  padding-top: clamp(44px, 12vh, 120px);
-  background: var(--bg); color: var(--text);
-  border-radius: var(--radius-sm);
-  pointer-events: auto;
-}
-.card .section-loader { background: var(--surface); }
-.section-loader .app-loader-mark { position: sticky; top: clamp(120px, 34vh, 240px); width: 58px; height: 58px; }
-.section-loader .app-loader-ring { width: 58px; height: 58px; }
-.section-loader .app-loader-badge { width: 34px; height: 34px; border-radius: 11px; }
-.section-loader .app-loader-badge svg { width: 18px; height: 18px; }
 
 /* ---------- reduced motion ----------
    One switch for visitors who asked the OS for less movement: everything still

@@ -1268,92 +1268,6 @@ test('toaster replaces the previous popup instead of stacking multiple toasts', 
   }
 });
 
-test('tabLoader scopes the loader to the loading section until the latest load settles', async () => {
-  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  const makeContainer = () => {
-    const classes = new Set();
-    const attrs = new Map();
-    const children = [];
-    return {
-      classes,
-      attrs,
-      children,
-      classList: {
-        add: (...names) => names.forEach((n) => classes.add(n)),
-        remove: (...names) => names.forEach((n) => classes.delete(n)),
-        contains: (name) => classes.has(name)
-      },
-      setAttribute: (k, v) => attrs.set(k, v),
-      removeAttribute: (k) => attrs.delete(k),
-      appendChild(child) {
-        child.parent = this;
-        children.push(child);
-      }
-    };
-  };
-
-  Object.defineProperty(globalThis, 'document', {
-    configurable: true,
-    value: {
-      createElement() {
-        const attrs = new Map();
-        return {
-          className: '',
-          innerHTML: '',
-          parent: null,
-          setAttribute: (k, v) => attrs.set(k, v),
-          getAttribute: (k) => attrs.get(k),
-          remove() {
-            if (!this.parent) return;
-            const idx = this.parent.children.indexOf(this);
-            if (idx >= 0) this.parent.children.splice(idx, 1);
-            this.parent = null;
-          }
-        };
-      }
-    }
-  });
-
-  try {
-    const { TabLoader } = await load('ui/tab-loader.js');
-    const loader = new TabLoader();
-    const calendarBody = makeContainer();
-    const shootsTable = makeContainer();
-
-    const first = loader.begin(calendarBody);
-    assert.equal(calendarBody.classes.has('section-loading'), true);
-    assert.equal(calendarBody.attrs.get('aria-busy'), 'true');
-    assert.equal(calendarBody.children.length, 1);
-    assert.equal(calendarBody.children[0].className, 'section-loader');
-    assert.equal(shootsTable.children.length, 0);
-
-    // Switching tabs moves the loader strictly to the new section and invalidates the old token
-    const second = loader.begin(shootsTable);
-    assert.equal(calendarBody.children.length, 0);
-    assert.equal(calendarBody.classes.has('section-loading'), false);
-    assert.equal(shootsTable.children.length, 1);
-    assert.equal(shootsTable.attrs.get('aria-busy'), 'true');
-
-    loader.end(first);
-    assert.equal(shootsTable.children.length, 1);
-
-    loader.end(second);
-    assert.equal(shootsTable.children.length, 0);
-    assert.equal(shootsTable.classes.has('section-loading'), false);
-    assert.equal(shootsTable.attrs.has('aria-busy'), false);
-
-    // Instant local tab clears an active loader and invalidates its token
-    const third = loader.begin(calendarBody);
-    loader.clear();
-    assert.equal(calendarBody.children.length, 0);
-    loader.end(third);
-    assert.equal(calendarBody.children.length, 0);
-  } finally {
-    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
-    else delete globalThis.document;
-  }
-});
-
 test('shoots table swipe helpers clamp left drag and decide snap state', async () => {
   const { clampSwipeOffset, shouldOpenSwipe, SWIPE_ACTION_WIDTH } = await load('ui/shoots-view.js');
   assert.equal(clampSwipeOffset(-30), -30);
@@ -1628,7 +1542,7 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   assert.doesNotMatch(text, /NaN/);
   assertValidXref(text);
 
-  // Schedule-only mode uses a distinct event-card itinerary layout with zero money/coordinator data
+  // Schedule-only mode uses the same branded header with a distinct event-card itinerary body
   const cleanBytes = buildSchedulePdf(rows.slice(0, 3), {
     range: resolveScheduleRange('month', { today: '2026-12-17', selectedMonth: '2026-11', excludePrivate: true }),
     today: '2026-12-17',
@@ -1637,13 +1551,13 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   });
   const cleanText = Buffer.from(cleanBytes).toString('latin1');
   assert.match(cleanText, /\(Sushmita Nandi\) Tj/);
-  assert.match(cleanText, /\(SCHEDULE\) Tj/);
+  assert.match(cleanText, /\(INCOME TRACKER\) Tj/);
+  assert.doesNotMatch(cleanText, /\(SCHEDULE\) Tj/);
   assert.match(cleanText, /3 Events/);
   assert.match(cleanText, /3 Completed/);
   assert.match(cleanText, /0 Planned/);
   assert.match(cleanText, /100% done/);
   assert.match(cleanText, /End of schedule/);
-  assert.doesNotMatch(cleanText, /Income Tracker|INCOME TRACKER/);
   assert.doesNotMatch(cleanText, /Monthly Schedule|Weekly Schedule|Yearly Schedule/);
   assert.doesNotMatch(cleanText, /ENTRY & DETAILS|COORDINATOR|TOTAL SCHEDULE/);
   assert.doesNotMatch(cleanText, /Simanta da|Riju da/);
@@ -1688,8 +1602,166 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   ).toString('latin1');
   assert.match(multiCleanText, /Page 1 of 2/);
   assert.match(multiCleanText, /Page 2 of 2/);
-  assert.doesNotMatch(multiCleanText, /Rs\.|COORDINATOR|Income Tracker|NaN/);
+  assert.match(multiCleanText, /\(INCOME TRACKER\) Tj/);
+  assert.doesNotMatch(multiCleanText, /Rs\.|COORDINATOR|NaN/);
   assertValidXref(multiCleanText);
+});
+
+test('tax year report resolves Indian FY/AY ranges, reconciles cash vs accrual, and builds valid PDF', async () => {
+  const { resolveScheduleRange, fyStartYearForDate, formatFyLabel, formatAyLabel } = await load('domain/schedule-pdf.js');
+  const { computeTaxYearSummary, buildTaxReportPdf } = await load('domain/tax-report-pdf.js');
+
+  assert.equal(fyStartYearForDate('2026-12-19'), 2026);
+  assert.equal(fyStartYearForDate('2027-03-31'), 2026);
+  assert.equal(fyStartYearForDate('2027-04-01'), 2027);
+  assert.equal(formatFyLabel(2026), 'FY 2026-27');
+  assert.equal(formatAyLabel(2026), 'AY 2027-28');
+
+  const range = resolveScheduleRange('tax-year', { today: '2026-12-19', taxYear: 2026 });
+  assert.equal(range.from, '2026-04-01');
+  assert.equal(range.to, '2027-03-31');
+  assert.equal(range.badge, 'FY 2026-27 | AY 2027-28');
+  assert.equal(range.filename, 'Income-Tracker-Tax-Report-FY-2026-27.pdf');
+
+  const shoots = [
+    // Prior-FY shoot paid in FY 2026-27 (counts toward cash receipts, not billed turnover)
+    {
+      id: 1,
+      title: 'March Campaign',
+      client_name: 'Old Co',
+      coordinator: 'Simanta da',
+      shoot_date: '2026-03-28',
+      fee: 10000,
+      paid_amount: 10000,
+      status: 'completed',
+      payments: [{ id: 101, amount: 10000, paid_on: '2026-04-05', method: 'UPI' }]
+    },
+    // Current-FY shoot partially paid in FY and balance paid after FY end
+    {
+      id: 2,
+      title: 'Winter TVC',
+      client_name: 'Acme Studio',
+      coordinator: 'Simanta da',
+      shoot_date: '2026-12-10',
+      fee: 20000,
+      paid_amount: 20000,
+      status: 'completed',
+      payments: [
+        { id: 102, amount: 12000, paid_on: '2026-12-15', method: 'Bank Transfer' },
+        { id: 103, amount: 8000, paid_on: '2027-04-10', method: 'NEFT' }
+      ]
+    },
+    // Current-FY shoot paid in cash with unpaid balance
+    {
+      id: 3,
+      title: 'Catalog Shoot',
+      client_name: 'Acme Studio',
+      coordinator: 'Riju da',
+      shoot_date: '2027-01-20',
+      fee: 15000,
+      paid_amount: 5000,
+      status: 'planned',
+      payments: [{ id: 104, amount: 5000, paid_on: '2027-01-22', method: 'Cash' }]
+    },
+    // Legacy row without child payments[] array
+    {
+      id: 4,
+      title: 'Legacy Portrait',
+      client_name: 'Studio X',
+      coordinator: '',
+      shoot_date: '2026-07-14',
+      fee: 5000,
+      paid_amount: 5000,
+      status: 'completed',
+      payments: []
+    },
+    // Next-FY shoot with advance paid in FY 2026-27
+    {
+      id: 5,
+      title: 'Summer Retainer',
+      client_name: 'Future Films',
+      coordinator: 'Riju da',
+      shoot_date: '2027-04-12',
+      fee: 30000,
+      paid_amount: 6000,
+      status: 'planned',
+      payments: [{ id: 105, amount: 6000, paid_on: '2027-03-25', method: 'IMPS' }]
+    }
+  ];
+
+  const summary = computeTaxYearSummary(shoots, 2026);
+  const t = summary.totals;
+  assert.equal(t.billedTotal, 40000); // 20000 + 15000 + 5000
+  assert.equal(t.billedEntries, 3);
+  assert.equal(t.cashTotal, 38000); // 10000 + 12000 + 5000 + 5000 + 6000
+  assert.equal(t.fyShootCash, 22000); // 12000 + 5000 + 5000
+  assert.equal(t.priorFyCash, 10000);
+  assert.equal(t.advanceNextFyCash, 6000);
+  assert.equal(t.sameFyCash, 22000);
+  assert.equal(t.postFyCash, 8000);
+  assert.equal(t.billedBalanceTotal, 10000);
+  assert.equal(t.cashTotal, t.fyShootCash + t.priorFyCash + t.advanceNextFyCash);
+  assert.equal(t.billedTotal, t.sameFyCash + t.preFyCash + t.postFyCash + t.billedBalanceTotal);
+  assert.equal(t.presumptive44Ada, 19000);
+  assert.equal(t.digitalAmount, 28000); // 10000 + 12000 + 6000
+  assert.equal(t.cashModeAmount, 5000);
+  assert.equal(t.unspecifiedAmount, 5000);
+
+  const bytes = buildTaxReportPdf(shoots, {
+    range,
+    today: '2026-12-19',
+    accountHolder: 'Sushmita Nandi',
+    accountEmail: 'sushmita@example.com'
+  });
+  const text = Buffer.from(bytes).toString('latin1');
+  assert.match(text, /^%PDF-1\.4\n/);
+  assert.match(text, /%%EOF\n$/);
+  assert.match(text, /INCOME TRACKER \| TAX STATEMENT/);
+  assert.match(text, /\(Sushmita Nandi\) Tj/);
+  assert.match(text, /sushmita@example\.com/);
+  assert.match(text, /FY 2026-27 \| AY 2027-28/);
+  assert.match(text, /PART A \| ASSESSEE DETAILS/);
+  assert.match(text, /QUARTERLY SUMMARY/);
+  assert.match(text, /PART B \| COMPUTATION OF GROSS INCOME/);
+  assert.match(text, /ANNEXURE A \| MONTH-BY-MONTH BREAKDOWN/);
+  assert.match(text, /ANNEXURE B \| PAYER \/ CLIENT-WISE SUMMARY/);
+  assert.match(text, /ANNEXURE C \| COORDINATOR-WISE SUMMARY/);
+  assert.match(text, /ANNEXURE D \| RECEIPT MODE SUMMARY/);
+  assert.match(text, /ANNEXURE E \| PAYMENT RECEIPTS REGISTER/);
+  assert.match(text, /ANNEXURE F \| BILLED ENTRIES & RECEIVABLES/);
+  assert.match(text, /VERIFICATION & DECLARATION/);
+  assert.match(text, /Rs\. 38,000/);
+  assert.match(text, /Rs\. 40,000/);
+  assert.match(text, /\[Prior FY\]/);
+  assert.match(text, /\[Advance\]/);
+  assert.match(text, /Page 1 of 3/);
+  assert.match(text, /Page 3 of 3/);
+  assert.doesNotMatch(text, /NaN/);
+
+  // Verify exact xref byte offsets
+  const assertValidXref = (pdf) => {
+    const startxref = Number(pdf.match(/startxref\n(\d+)\n%%EOF/)[1]);
+    const lines = pdf.slice(startxref).split('\n');
+    const count = Number(lines[1].split(' ')[1]);
+    for (let i = 1; i < count; i += 1) {
+      const offset = Number(lines[2 + i].slice(0, 10));
+      assert.equal(pdf.slice(offset, offset + `${i} 0 obj`.length), `${i} 0 obj`, `bad xref offset for obj ${i}`);
+    }
+  };
+  assertValidXref(text);
+
+  // Empty FY still builds a clean, valid statement
+  const emptyTax = Buffer.from(
+    buildTaxReportPdf([], {
+      range: resolveScheduleRange('tax-year', { today: '2026-12-19', taxYear: 2024 }),
+      today: '2026-12-19',
+      accountHolder: 'Sushmita Nandi'
+    })
+  ).toString('latin1');
+  assert.match(emptyTax, /No payment receipts recorded in this financial year/);
+  assert.match(emptyTax, /No billed entries in this financial year/);
+  assert.doesNotMatch(emptyTax, /NaN/);
+  assertValidXref(emptyTax);
 });
 
 test('downloadBytes avoids same-tab navigation on non-Safari browsers and keeps blob URL alive', async () => {
