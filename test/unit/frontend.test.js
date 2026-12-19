@@ -646,3 +646,153 @@ test('the theme follows storage first and the OS second', async () => {
   assert.equal(attributes['data-theme'], 'light');
   assert.equal(controller.current, 'light', 'the stored choice now wins over the OS');
 });
+
+test('the shoot form blocks double-submits and keeps the same request key across retries', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  class ClassList {
+    values = new Set(['hidden']);
+    add(value) { this.values.add(value); }
+    remove(value) { this.values.delete(value); }
+    contains(value) { return this.values.has(value); }
+    toggle(value, force) {
+      const enabled = force === undefined ? !this.contains(value) : force;
+      if (enabled) this.add(value);
+      else this.remove(value);
+      return enabled;
+    }
+  }
+  const makeEl = () => ({
+    value: '',
+    textContent: '',
+    hidden: false,
+    disabled: false,
+    open: false,
+    scrollTop: 0,
+    attrs: {},
+    classList: new ClassList(),
+    firstElementChild: null,
+    reset() {},
+    focus() {},
+    closest() { return null; },
+    setAttribute(name, val) { this.attrs[name] = val; },
+    removeAttribute(name) { delete this.attrs[name]; }
+  });
+
+  const fields = {
+    id: makeEl(),
+    title: makeEl(),
+    client_name: makeEl(),
+    shoot_type: makeEl(),
+    shoot_date: makeEl(),
+    end_date: makeEl(),
+    start_time: makeEl(),
+    end_time: makeEl(),
+    venue: makeEl(),
+    location: makeEl(),
+    fee: makeEl(),
+    status: makeEl(),
+    contact_name: makeEl(),
+    contact_phone: makeEl(),
+    notes: makeEl()
+  };
+  const elements = {
+    '#shoot-modal': makeEl(),
+    '#shoot-form': { elements: { namedItem: (name) => fields[name] }, reset() {} },
+    '#shoot-modal-title': makeEl(),
+    '#btn-save-shoot': makeEl(),
+    '#sel-coordinator': makeEl(),
+    '#coord-new-input': makeEl(),
+    '#sel-status': makeEl(),
+    '.more-details': makeEl()
+  };
+  elements['.field'] = makeEl();
+  const saveButton = elements['#btn-save-shoot'];
+  const root = { classList: new ClassList() };
+  const body = { classList: new ClassList() };
+  globalThis.document = {
+    documentElement: root,
+    body,
+    querySelector: (selector) => elements[selector] || null
+  };
+  globalThis.window = { matchMedia: () => ({ matches: true }) };
+
+  try {
+    const { ShootForm } = await load('ui/shoot-form.js');
+    const created = [];
+    const notices = [];
+    let resolveCreate;
+    let rejectCreate;
+    let keys = 0;
+    const api = {
+      createShoot: (payload) => {
+        created.push(payload);
+        return new Promise((resolve, reject) => {
+          resolveCreate = resolve;
+          rejectCreate = reject;
+        });
+      }
+    };
+    const actions = {
+      notify: (message) => notices.push(['ok', message]),
+      notifyError: (message) => notices.push(['err', message]),
+      dataChanged: () => {}
+    };
+    const form = new ShootForm({
+      api,
+      actions,
+      newRequestKey: () => `req-key-000${++keys}`
+    });
+    form.titleSuggest = makeEl();
+
+    form.open(null);
+    assert.equal(saveButton.disabled, false);
+    assert.equal(saveButton.textContent, 'Save Entry');
+
+    // validation failure leaves Save enabled
+    await form.save();
+    assert.equal(saveButton.disabled, false);
+    assert.equal(created.length, 0);
+    assert.deepEqual(notices[0], ['err', 'Title and date are required']);
+
+    fields.title.value = 'Show academy';
+    fields.shoot_date.value = '2027-01-01';
+    fields.fee.value = '2000';
+
+    // double-tap while the first request is in flight sends only one POST
+    const firstSave = form.save();
+    await form.save();
+    assert.equal(created.length, 1);
+    assert.equal(created[0].client_request_id, 'req-key-0001');
+    assert.equal(saveButton.disabled, true);
+    assert.equal(saveButton.textContent, 'Saving…');
+    assert.equal(saveButton.attrs['aria-busy'], 'true');
+
+    // transient failure unlocks the button and preserves the request key for retry
+    rejectCreate(new Error('network blip'));
+    await firstSave;
+    assert.equal(saveButton.disabled, false);
+    assert.equal(saveButton.textContent, 'Save Entry');
+    assert.equal(saveButton.attrs['aria-busy'], undefined);
+
+    const retrySave = form.save();
+    assert.equal(created.length, 2);
+    assert.equal(created[1].client_request_id, 'req-key-0001', 'retry reuses the exact same key');
+    resolveCreate({ id: 269 });
+    await retrySave;
+    assert.equal(saveButton.disabled, true, 'stays locked during the close transition');
+    assert.equal(elements['#shoot-modal'].classList.contains('hidden'), true);
+
+    // opening the form again gets a fresh key and re-enables the button
+    form.open(null);
+    assert.equal(saveButton.disabled, false);
+    assert.equal(saveButton.textContent, 'Save Entry');
+    assert.equal(form.createRequestKey, 'req-key-0002');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});

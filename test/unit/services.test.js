@@ -9,6 +9,7 @@ const {
 } = require('../helpers/fakes');
 
 const { ShootService } = require('../../server/services/shoot-service');
+const { ShootRepository } = require('../../server/repositories/shoot-repository');
 const { PaymentService } = require('../../server/services/payment-service');
 const { MediaService } = require('../../server/services/media-service');
 const { CoordinatorService } = require('../../server/services/coordinator-service');
@@ -61,6 +62,51 @@ test('a failed insert rolls back the coordinator upsert', async () => {
     /constraint violation/
   );
   assert.deepEqual(database.statements, ['BEGIN', 'ROLLBACK']);
+});
+
+test('repeating create with the same client_request_id returns the original shoot without duplicating', async () => {
+  const { service, shootRepository } = shootServiceWith();
+  const body = { title: 'Show academy', shoot_date: '2027-01-01', fee: 2000, client_request_id: 'req-double-tap-1' };
+
+  const first = await service.create(body, DataScope.forSelf(2));
+  const retry = await service.create(body, DataScope.forSelf(2));
+  assert.equal(retry.id, first.id);
+  assert.equal(shootRepository.rows.length, 1);
+  assert.match(shootRepository.rows[0].dedupe_hash, /^req:[0-9a-f]{64}$/);
+
+  const intentionalSecond = await service.create(
+    { ...body, client_request_id: 'req-second-open-2' },
+    DataScope.forSelf(2)
+  );
+  assert.notEqual(intentionalSecond.id, first.id);
+  assert.equal(shootRepository.rows.length, 2);
+
+  const otherOwner = await service.create(body, DataScope.forSelf(3));
+  assert.notEqual(otherOwner.id, first.id, 'request keys are scoped per owner');
+  assert.equal(shootRepository.rows.length, 3);
+});
+
+test('ShootRepository.insertIdempotent handles new inserts, retries and conflicts', async () => {
+  const insertedDb = new RecordingDatabase([{ rows: [{ id: 42 }], rowCount: 1 }]);
+  const repoA = new ShootRepository({ database: insertedDb });
+  assert.deepEqual(await repoA.insertIdempotent({ title: 'A', owner_id: 2, dedupe_hash: 'req:abc' }), { id: 42, duplicate: false });
+  assert.match(insertedDb.statements[0], /ON CONFLICT \(dedupe_hash\) DO NOTHING RETURNING id/);
+
+  const retryDb = new RecordingDatabase([
+    { rows: [], rowCount: 0 },
+    { rows: [{ id: 42 }], rowCount: 1 }
+  ]);
+  const repoB = new ShootRepository({ database: retryDb });
+  assert.deepEqual(await repoB.insertIdempotent({ title: 'A', owner_id: 2, dedupe_hash: 'req:abc' }), { id: 42, duplicate: true });
+  assert.match(retryDb.statements[1], /SELECT id FROM shoots WHERE dedupe_hash = \$1 AND owner_id = \$2/);
+  assert.deepEqual(retryDb.calls[1].params, ['req:abc', 2]);
+
+  const conflictDb = new RecordingDatabase([{ rows: [], rowCount: 0 }, { rows: [], rowCount: 0 }]);
+  const repoC = new ShootRepository({ database: conflictDb });
+  await assert.rejects(
+    repoC.insertIdempotent({ title: 'A', owner_id: 2, dedupe_hash: 'req:abc' }),
+    ConflictError
+  );
 });
 
 test('the detail view combines the shoot with its ledger and media', async () => {

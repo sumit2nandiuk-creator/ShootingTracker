@@ -76,6 +76,17 @@ class FakeShootRepository {
     return id;
   }
 
+  async insertIdempotent(values) {
+    const existing = this.rows.find((row) => row.dedupe_hash && row.dedupe_hash === values.dedupe_hash);
+    if (existing) {
+      if (existing.owner_id !== values.owner_id) {
+        throw new Error('Duplicate request key conflicted with an existing shoot');
+      }
+      return { id: existing.id, duplicate: true };
+    }
+    return { id: await this.insert(values), duplicate: false };
+  }
+
   async update(id, values) {
     const row = this.rows.find((candidate) => candidate.id === Number(id));
     if (!row) return false;
