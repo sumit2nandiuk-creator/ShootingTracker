@@ -23,9 +23,10 @@ test('money and dates are formatted for the Indian locale', async () => {
   assert.equal(formatMoneyShort(25000000), '₹2.5Cr');
   assert.equal(formatMoneyShort(250000), '₹2.5L');
   assert.equal(formatMoneyShort(45000), '₹45k');
-  assert.equal(formatMoneyShort(3500, { thousandDecimal: true }), '₹3.5k');
-  assert.equal(formatMoneyShort(2000, { thousandDecimal: true }), '₹2k');
-  assert.equal(formatMoneyShort(3333, { thousandDecimal: true }), '₹3.3k');
+  assert.equal(formatMoneyShort(38500), '₹38.5k');
+  assert.equal(formatMoneyShort(3500), '₹3.5k');
+  assert.equal(formatMoneyShort(2000), '₹2k');
+  assert.equal(formatMoneyShort(3333), '₹3.3k');
   assert.equal(formatMoneyShort(800), '₹800');
 
   assert.equal(formatDate('2026-04-02'), '2 Apr 2026');

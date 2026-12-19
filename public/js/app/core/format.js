@@ -10,8 +10,8 @@ export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const formatMoney = (value) =>
   '₹' + Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
 
-/** Compact money for chart labels: ₹2.5Cr, ₹2.5L, ₹45k (or ₹3.5k with `thousandDecimal`), ₹800. */
-export function formatMoneyShort(value, { thousandDecimal = false } = {}) {
+/** Compact money for chart labels: ₹2.5Cr, ₹2.5L, ₹45k, ₹3.5k, ₹800. */
+export function formatMoneyShort(value) {
   const amount = Math.abs(Number(value) || 0);
   const oneDecimal = (n) => {
     const rounded = Math.round(n * 10) / 10;
@@ -19,9 +19,7 @@ export function formatMoneyShort(value, { thousandDecimal = false } = {}) {
   };
   if (amount >= 1e7) return '₹' + oneDecimal(amount / 1e7) + 'Cr';
   if (amount >= 1e5) return '₹' + oneDecimal(amount / 1e5) + 'L';
-  if (amount >= 1000) {
-    return '₹' + (thousandDecimal ? oneDecimal(amount / 1000) : Math.round(amount / 1000)) + 'k';
-  }
+  if (amount >= 1000) return '₹' + oneDecimal(amount / 1000) + 'k';
   return '₹' + Math.round(amount);
 }
 
