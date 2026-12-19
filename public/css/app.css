@@ -1175,6 +1175,68 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 .viewing-select:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--accent); }
 .viewing-hint { margin: 10px 0 0; font-size: 12px; line-height: 1.5; }
 
+/* live phone calendar subscription sync inside Profile */
+.cal-sync-desc { margin: 0 0 12px; line-height: 1.5; }
+.cal-sync-check { margin: 12px 0; }
+.cal-sync-url {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  text-overflow: ellipsis;
+}
+.cal-sync-url:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--accent); }
+.cal-sync-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cal-sync-actions .btn {
+  justify-content: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.cal-sync-guide {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+.cal-sync-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.cal-sync-steps {
+  margin-top: 8px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.cal-sync-steps p { margin: 6px 0 0; }
+.cal-sync-secondary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.cal-sync-secondary .btn { flex: 1; justify-content: center; }
+.pill.live {
+  color: var(--green);
+  background: var(--green-soft);
+  border: 1px solid var(--green-line);
+}
+@media (max-width: 420px) {
+  .cal-sync-actions { grid-template-columns: 1fr; }
+}
+
 /* ============ first-login tour ============
    A dark scrim with a cut-out spotlight over the described element and a card
    beside it. Positioning is set inline by ui/tour.js; these are the materials. */

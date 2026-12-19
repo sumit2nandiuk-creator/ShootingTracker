@@ -104,7 +104,7 @@ class Application {
     this.drawer = new ShootDrawer({ api: this.api, actions, confirm });
     this.shootForm = new ShootForm({ api: this.api, actions });
     this.access = new AccessView({ api: this.api, store: this.store, actions, confirm });
-    this.profile = new ProfileView({ api: this.api, actions });
+    this.profile = new ProfileView({ api: this.api, actions, confirm });
     this.dbStatus = new DatabaseStatus({ api: this.api, store: this.store });
     this.pullToRefresh = new PullToRefresh({
       onRefresh: async () => {
@@ -120,6 +120,7 @@ class Application {
       profile: async () => {
         const { user, users, viewingAs } = this.store.get();
         this.profile.render(user, users, viewingAs);
+        await this.profile.loadCalendarFeed();
       }
     };
   }

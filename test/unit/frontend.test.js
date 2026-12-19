@@ -713,6 +713,37 @@ test('the profile avatar falls back through name, email and a placeholder', asyn
   assert.equal(ProfileView.initial({ email: 'zoe@example.com' }), 'Z');
   assert.equal(ProfileView.initial({ name: '  ' }), '?');
   assert.equal(ProfileView.initial(null), '?');
+  assert.deepEqual(ProfileView.feedUrls('/api/calendar/abc123.ics', 'https://tracker.example.com/'), {
+    httpsUrl: 'https://tracker.example.com/api/calendar/abc123.ics',
+    webcalUrl: 'webcal://tracker.example.com/api/calendar/abc123.ics'
+  });
+  assert.deepEqual(ProfileView.feedUrls(null, 'https://tracker.example.com'), {
+    httpsUrl: '',
+    webcalUrl: ''
+  });
+});
+
+test('the API facade maps calendar subscription feed calls with viewing scope', async () => {
+  const calls = [];
+  const client = {
+    get: (path, query) => calls.push(['GET', path, query]),
+    post: (path, body, query) => calls.push(['POST', path, body, query]),
+    patch: (path, body, query) => calls.push(['PATCH', path, body, query]),
+    delete: (path, query) => calls.push(['DELETE', path, query])
+  };
+  const { ShootingTrackerApi } = await load('data/shooting-tracker-api.js');
+  const api = new ShootingTrackerApi({ client });
+  api.setViewingAs('Member@Example.com');
+  api.getCalendarFeed();
+  api.enableOrResetCalendarFeed({ includePrivate: false });
+  api.updateCalendarFeed({ includePrivate: true });
+  api.revokeCalendarFeed();
+  assert.deepEqual(calls, [
+    ['GET', '/api/calendar-feed', 'viewingAs=member%40example.com'],
+    ['POST', '/api/calendar-feed', { includePrivate: false }, 'viewingAs=member%40example.com'],
+    ['PATCH', '/api/calendar-feed', { includePrivate: true }, 'viewingAs=member%40example.com'],
+    ['DELETE', '/api/calendar-feed', 'viewingAs=member%40example.com']
+  ]);
 });
 
 test('the event bus supports unsubscription', async () => {

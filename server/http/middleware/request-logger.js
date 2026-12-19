@@ -14,7 +14,8 @@ function createRequestLogger({ logger = silentLogger, clock = Date.now } = {}) {
   return function requestLogger(req, res, next) {
     const startedAt = clock();
     res.on('finish', () => {
-      const line = `${req.method} ${req.originalUrl} ${res.statusCode} ${clock() - startedAt}ms`;
+      const safeUrl = String(req.originalUrl || '').replace(/(\/api\/calendar\/)[^/?#]+/, '$1[redacted]');
+      const line = `${req.method} ${safeUrl} ${res.statusCode} ${clock() - startedAt}ms`;
       if (res.statusCode >= 500) logger.error(line);
       else logger.debug(line);
     });
