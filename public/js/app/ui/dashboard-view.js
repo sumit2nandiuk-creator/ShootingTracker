@@ -31,6 +31,15 @@ export class DashboardView {
         if (bar) this.actions.notify(`${bar.dataset.lbl}: ${formatMoney(bar.dataset.val)}`);
       });
     }
+    const avgChart = $('#chart-monthly-avg');
+    if (avgChart) {
+      avgChart.addEventListener('click', (event) => {
+        const bar = event.target.closest('.bar[data-val]');
+        if (!bar) return;
+        const suffix = bar.dataset.note ? ` (${bar.dataset.note})` : '';
+        this.actions.notify(`${bar.dataset.lbl}: ${formatMoney(bar.dataset.val)} avg${suffix}`);
+      });
+    }
   }
 
   /** @param {import('../domain/filter-criteria.js').FilterCriteria} filters */
@@ -57,6 +66,7 @@ export class DashboardView {
     <div class="kpi amber" data-goto='{"paymentStatus":"outstanding"}' role="button" tabindex="0"><div class="kpi-label">Outstanding</div><div class="kpi-value">${formatMoney(kpi.outstanding)}</div><div class="kpi-sub">${kpi.outstandingshoots ?? 0} Entries with a Balance</div></div>`;
 
     this.#renderEarnings(summary.monthly || [], daily);
+    this.#renderAveragePayments(summary.monthly || []);
     this.#renderStatusDonut(summary.byStatus || []);
     this.#renderCoordinators(summary.byCoordinator || []);
     this.#renderTypes(summary.byType || []);
@@ -136,6 +146,48 @@ export class DashboardView {
       max
     })));
     range.textContent = `${label(months[0].ym)} – ${label(months[months.length - 1].ym)}`;
+  }
+
+  #renderAveragePayments(monthly) {
+    const wrap = $('#chart-monthly-avg');
+    const range = $('#chart-avg-range');
+    if (!wrap) return;
+    if (!monthly || !monthly.length) {
+      wrap.innerHTML = '<div class="empty">No data for this filter</div>';
+      if (range) range.textContent = '';
+      return;
+    }
+    const viewportWidth = window.innerWidth;
+    const chartWidth = wrap.clientWidth || Math.max(0, viewportWidth - CARD_CHROME_PX);
+    const currentMonth = dayKey(this.now()).slice(0, 7);
+    const months = averageMonths(monthly, chartWidth, viewportWidth, currentMonth);
+    if (!months.length) {
+      wrap.innerHTML = '<div class="empty">No data for this filter</div>';
+      if (range) range.textContent = '';
+      return;
+    }
+    const max = Math.max(...months.map((month) => month.avg), 1);
+    const label = (ym) => {
+      const [year, month] = ym.split('-').map(Number);
+      return `${MONTH_SHORT[month - 1]} ${String(year).slice(2)}`;
+    };
+    wrap.innerHTML = barChart(
+      months.map((month) => ({
+        label: label(month.ym),
+        axis: label(month.ym),
+        value: month.avg,
+        max,
+        note: `${month.shoots} ${month.shoots === 1 ? 'shoot' : 'shoots'}`,
+        detail: `${label(month.ym)} — ${formatMoney(month.avg)} avg (${month.shoots} ${month.shoots === 1 ? 'shoot' : 'shoots'})`
+      })),
+      'paid'
+    );
+    if (range) {
+      range.textContent =
+        months.length === 1
+          ? label(months[0].ym)
+          : `${label(months[0].ym)} – ${label(months[months.length - 1].ym)}`;
+    }
   }
 
   #renderStatusDonut(byStatus) {
@@ -359,23 +411,49 @@ const CARD_CHROME_PX = 66;
  * @param {string} [currentMonth] `YYYY-MM` cutoff so future months are omitted
  * @returns {{ ym: string, fee: number }[]} ascending, most recent last
  */
-export function visibleMonths(monthly, chartWidth, viewportWidth, currentMonth) {
+function sliceVisibleMonths(monthly, chartWidth, viewportWidth, currentMonth, mapRow) {
   const rows = currentMonth
     ? (monthly || []).filter((row) => String(row.ym) <= currentMonth)
     : (monthly || []);
-  const months = rows.slice(0, 12).reverse().map((row) => ({ ym: row.ym, fee: +row.paid }));
+  const months = rows.slice(0, 12).reverse().map(mapRow);
   if (viewportWidth > NARROW_SCREEN_PX || chartWidth <= 0) return months;
   const columns = Math.max(MIN_MONTH_COLUMNS, Math.floor((chartWidth + 3) / MONTH_COLUMN_PX));
   return months.slice(-Math.min(months.length, columns));
 }
 
-function barChart(bars) {
+export function visibleMonths(monthly, chartWidth, viewportWidth, currentMonth) {
+  return sliceVisibleMonths(monthly, chartWidth, viewportWidth, currentMonth, (row) => ({
+    ym: row.ym,
+    fee: +row.paid
+  }));
+}
+
+/**
+ * Average collected payment per shoot for each visible month (rounded to whole
+ * rupees), sharing the exact same future-month cutoff, 12-month cap and
+ * narrow-screen column fitting as `visibleMonths`.
+ *
+ * @param {{ ym: string, paid: number|string, shoots?: number|string }[]} monthly
+ * @param {number} chartWidth usable pixels inside the chart card (0 when hidden)
+ * @param {number} viewportWidth `window.innerWidth` at render time
+ * @param {string} [currentMonth] `YYYY-MM` cutoff so future months are omitted
+ * @returns {{ ym: string, shoots: number, avg: number }[]}
+ */
+export function averageMonths(monthly, chartWidth, viewportWidth, currentMonth) {
+  return sliceVisibleMonths(monthly, chartWidth, viewportWidth, currentMonth, (row) => {
+    const shoots = +row.shoots || 0;
+    const paid = +row.paid || 0;
+    return { ym: row.ym, shoots, avg: shoots > 0 ? Math.round(paid / shoots) : 0 };
+  });
+}
+
+function barChart(bars, barClass = 'fee') {
   return `<div class="bars">${bars
     .map(
       (bar) => `
       <div class="bar-col">
         <div class="bar-pair">
-          <div class="bar fee" style="height:${(bar.value / bar.max) * 100}%" title="${bar.label} — ${formatMoney(bar.value)}" data-lbl="${bar.label}" data-val="${bar.value}"><span class="bar-val">${bar.value ? formatMoneyShort(bar.value) : ''}</span></div>
+          <div class="bar ${barClass}" style="height:${(bar.value / bar.max) * 100}%" title="${bar.detail || `${bar.label} — ${formatMoney(bar.value)}`}" data-lbl="${bar.label}" data-val="${bar.value}"${bar.note ? ` data-note="${escapeHtml(bar.note)}"` : ''}><span class="bar-val">${bar.value ? formatMoneyShort(bar.value) : ''}</span></div>
         </div>
         <div class="bar-label">${bar.axis}</div>
       </div>`
