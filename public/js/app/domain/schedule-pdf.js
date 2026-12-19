@@ -8,13 +8,19 @@ const CONTENT_W = PAGE_W - MARGIN_X * 2; // 523.28 pt
 const FOOTER_Y = 804;
 const MAX_CONTENT_Y = 786;
 
-const COLS = Object.freeze({
+const FULL_COLS = Object.freeze({
   date: { x: MARGIN_X, w: 76 },
   title: { x: MARGIN_X + 76, w: 186 },
   coord: { x: MARGIN_X + 262, w: 78 },
   fee: { x: MARGIN_X + 340, w: 60 },
   paid: { x: MARGIN_X + 400, w: 55 },
   status: { x: MARGIN_X + 455, w: 68 }
+});
+
+const CLEAN_COLS = Object.freeze({
+  date: { x: MARGIN_X, w: 92 },
+  title: { x: MARGIN_X + 92, w: 353 },
+  status: { x: MARGIN_X + 445, w: 78 }
 });
 
 const PALETTE = Object.freeze({
@@ -48,16 +54,21 @@ const PALETTE = Object.freeze({
 });
 
 /**
- * Available one-tap schedule PDF presets on the Home tab.
+ * Available schedule PDF report modes on the Home tab.
  */
 export const PDF_PERIODS = Object.freeze([
   'week',
   'next-week',
   'month',
   'year',
+  'range',
   'upcoming',
   'all'
 ]);
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_MONTH = /^\d{4}-\d{2}$/;
+const ISO_YEAR = /^\d{4}$/;
 
 /**
  * Parse a `YYYY-MM-DD` string as a UTC Date so weekday/range math never shifts
@@ -129,47 +140,57 @@ function monthHeading(ym) {
   return `${MONTH_NAMES[m - 1].toUpperCase()} ${y}`;
 }
 
+function withFilenameSuffix(baseName, excludePrivate) {
+  return excludePrivate ? `${baseName}-Schedule.pdf` : `${baseName}.pdf`;
+}
+
 /**
- * Resolve a schedule preset into inclusive `from`/`to` bounds, display title,
- * badge text, date range label, and download filename.
+ * Resolve a schedule report mode and optional user selection into inclusive
+ * `from`/`to` bounds, display title, badge text, date range label, and filename.
  *
- * @param {'week'|'next-week'|'month'|'year'|'upcoming'|'all'} period
- * @param {{ today: string, selectedMonth?: string }} options
+ * @param {'week'|'next-week'|'month'|'year'|'range'|'upcoming'|'all'} period
+ * @param {{
+ *   today: string,
+ *   weekDate?: string,
+ *   selectedMonth?: string,
+ *   selectedYear?: string|number,
+ *   fromDate?: string,
+ *   toDate?: string,
+ *   excludePrivate?: boolean
+ * }} options
  */
-export function resolveScheduleRange(period, { today, selectedMonth = '' }) {
-  const validMonth = /^\d{4}-\d{2}$/.test(selectedMonth) ? selectedMonth : '';
-  const [ty, tm] = today.split('-').map(Number);
-  const todayDate = parseUtcDate(today);
-  // Monday = 0, ..., Sunday = 6
-  const mondayOffset = (todayDate.getUTCDay() + 6) % 7;
-
-  if (period === 'week') {
-    const from = addDays(today, -mondayOffset);
-    const to = addDays(from, 6);
-    return {
-      period,
-      from,
-      to,
-      title: 'Weekly Schedule',
-      badge: 'WEEKLY',
-      rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
-      shortLabel: `${formatShortDayMonth(from)} to ${formatShortDayMonth(to)}`,
-      filename: `Income-Tracker-Weekly-${from}.pdf`
-    };
+export function resolveScheduleRange(
+  period,
+  {
+    today,
+    weekDate = '',
+    selectedMonth = '',
+    selectedYear = '',
+    fromDate = '',
+    toDate = '',
+    excludePrivate = false
   }
+) {
+  const validMonth = ISO_MONTH.test(selectedMonth) ? selectedMonth : '';
+  const validYear = ISO_YEAR.test(String(selectedYear || '')) ? Number(selectedYear) : 0;
+  const [ty, tm] = today.split('-').map(Number);
 
-  if (period === 'next-week') {
-    const from = addDays(today, 7 - mondayOffset);
+  if (period === 'week' || period === 'next-week') {
+    const anchor = period === 'week' && ISO_DATE.test(weekDate) ? weekDate : today;
+    const anchorDate = parseUtcDate(anchor);
+    const mondayOffset = (anchorDate.getUTCDay() + 6) % 7;
+    const from = period === 'week' ? addDays(anchor, -mondayOffset) : addDays(today, 7 - mondayOffset);
     const to = addDays(from, 6);
+    const isNextWeek = period === 'next-week';
     return {
       period,
       from,
       to,
-      title: 'Next Week Schedule',
-      badge: 'NEXT WEEK',
+      title: isNextWeek ? 'Next Week Schedule' : 'Weekly Schedule',
+      badge: isNextWeek ? 'NEXT WEEK' : 'WEEKLY',
       rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
       shortLabel: `${formatShortDayMonth(from)} to ${formatShortDayMonth(to)}`,
-      filename: `Income-Tracker-Next-Week-${from}.pdf`
+      filename: withFilenameSuffix(`Income-Tracker-${isNextWeek ? 'Next-Week' : 'Weekly'}-${from}`, excludePrivate)
     };
   }
 
@@ -186,12 +207,12 @@ export function resolveScheduleRange(period, { today, selectedMonth = '' }) {
       badge: `${MONTH_SHORT[m - 1].toUpperCase()} ${y}`,
       rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
       shortLabel: `${MONTH_SHORT[m - 1]} ${y}`,
-      filename: `Income-Tracker-Monthly-${ym}.pdf`
+      filename: withFilenameSuffix(`Income-Tracker-Monthly-${ym}`, excludePrivate)
     };
   }
 
   if (period === 'year') {
-    const y = validMonth ? Number(validMonth.slice(0, 4)) : ty;
+    const y = validYear || (validMonth ? Number(validMonth.slice(0, 4)) : ty);
     const from = `${y}-01-01`;
     const to = `${y}-12-31`;
     return {
@@ -202,7 +223,26 @@ export function resolveScheduleRange(period, { today, selectedMonth = '' }) {
       badge: `YEAR ${y}`,
       rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
       shortLabel: String(y),
-      filename: `Income-Tracker-Yearly-${y}.pdf`
+      filename: withFilenameSuffix(`Income-Tracker-Yearly-${y}`, excludePrivate)
+    };
+  }
+
+  if (period === 'range') {
+    if (!ISO_DATE.test(fromDate) || !ISO_DATE.test(toDate)) {
+      throw new Error('Select both start and end dates for the custom range');
+    }
+    if (fromDate > toDate) {
+      throw new Error('Start date cannot be after end date');
+    }
+    return {
+      period,
+      from: fromDate,
+      to: toDate,
+      title: 'Custom Range Schedule',
+      badge: 'CUSTOM RANGE',
+      rangeLabel: `${formatDisplayDate(fromDate)} - ${formatDisplayDate(toDate)}`,
+      shortLabel: `${formatShortDayMonth(fromDate)} to ${formatShortDayMonth(toDate)}`,
+      filename: withFilenameSuffix(`Income-Tracker-Range-${fromDate}-to-${toDate}`, excludePrivate)
     };
   }
 
@@ -217,7 +257,7 @@ export function resolveScheduleRange(period, { today, selectedMonth = '' }) {
       badge: 'NEXT 30 DAYS',
       rangeLabel: `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`,
       shortLabel: 'Next 30 days',
-      filename: `Income-Tracker-Upcoming-30d-${from}.pdf`
+      filename: withFilenameSuffix(`Income-Tracker-Upcoming-30d-${from}`, excludePrivate)
     };
   }
 
@@ -229,7 +269,7 @@ export function resolveScheduleRange(period, { today, selectedMonth = '' }) {
     badge: 'ALL TIME',
     rangeLabel: 'All Recorded Entries',
     shortLabel: 'All time',
-    filename: `Income-Tracker-All-Time-${today}.pdf`
+    filename: withFilenameSuffix(`Income-Tracker-All-Time-${today}`, excludePrivate)
   };
 }
 
@@ -487,18 +527,22 @@ function groupByYearMonth(rows) {
   return groups;
 }
 
-function drawHeroBanner(canvas, range, { generatedOn, filterSummary }) {
+function drawHeroBanner(canvas, range, { generatedOn, filterSummary, accountHolder }) {
   const top = 28;
-  const h = filterSummary ? 96 : 84;
+  const h = filterSummary ? 100 : 88;
   canvas.roundedRect(MARGIN_X, top, CONTENT_W, h, 10, { fill: PALETTE.primaryDark });
   canvas.roundedRect(MARGIN_X + 286, top, CONTENT_W - 286, h, 10, { fill: PALETTE.primary });
   canvas.rect(MARGIN_X + 282, top, 18, h, { fill: PALETTE.primary });
   canvas.circle(MARGIN_X + CONTENT_W - 96, top + h * 0.52, 26, { fill: PALETTE.primaryGlow });
   canvas.circle(MARGIN_X + CONTENT_W - 148, top + h * 0.25, 11, { fill: PALETTE.primaryGlow });
 
-  canvas.walletBadge(MARGIN_X + 18, top + 19, 34);
-  canvas.text('INCOME TRACKER', MARGIN_X + 62, top + 31, { size: 8, bold: true, color: '#ddd6fe' });
-  canvas.text(range.title, MARGIN_X + 62, top + 51, { size: 17.5, bold: true, color: '#ffffff' });
+  canvas.walletBadge(MARGIN_X + 18, top + 20, 34);
+  canvas.text('INCOME TRACKER', MARGIN_X + 62, top + 30, { size: 7.5, bold: true, color: '#ddd6fe' });
+  canvas.text(range.title, MARGIN_X + 62, top + 49, { size: 17, bold: true, color: '#ffffff' });
+  if (accountHolder) {
+    const holderText = truncateText(`Account: ${accountHolder}`, 225, 8.2, false);
+    canvas.text(holderText, MARGIN_X + 62, top + 63, { size: 8.2, bold: true, color: '#f5f3ff' });
+  }
 
   const badgeText = range.badge;
   const badgeW = Math.max(66, estimateTextWidth(badgeText, 7.2, true) + 18);
@@ -525,43 +569,65 @@ function drawHeroBanner(canvas, range, { generatedOn, filterSummary }) {
 
   if (filterSummary) {
     const cleanFilter = truncateText(`Filtered by: ${filterSummary}`, CONTENT_W - 36, 7.5, false);
-    canvas.line(MARGIN_X + 18, top + 73, MARGIN_X + CONTENT_W - 18, top + 73, '#a78bfa', 0.5);
-    canvas.text(cleanFilter, MARGIN_X + 18, top + 86, { size: 7.5, color: '#f5f3ff' });
+    canvas.line(MARGIN_X + 18, top + 77, MARGIN_X + CONTENT_W - 18, top + 77, '#a78bfa', 0.5);
+    canvas.text(cleanFilter, MARGIN_X + 18, top + 90, { size: 7.5, color: '#f5f3ff' });
   }
 
   return top + h;
 }
 
-function drawKpiRow(canvas, stats, top) {
+function drawKpiRow(canvas, stats, top, excludePrivate) {
   const gap = 10;
-  const cardW = (CONTENT_W - gap * 3) / 4;
+  const cards = excludePrivate
+    ? [
+        {
+          label: 'ENTRIES',
+          value: String(stats.count),
+          sub: 'Scheduled in this report',
+          accent: PALETTE.indigo
+        },
+        {
+          label: 'COMPLETED',
+          value: String(stats.completed),
+          sub: stats.count > 0 ? `${Math.round((stats.completed / stats.count) * 100)}% finished` : 'No entries',
+          accent: PALETTE.green
+        },
+        {
+          label: 'PLANNED',
+          value: String(stats.planned),
+          sub: 'Upcoming / pending',
+          accent: PALETTE.primary
+        }
+      ]
+    : [
+        {
+          label: 'ENTRIES',
+          value: String(stats.count),
+          sub: `${stats.completed} done | ${stats.planned} planned`,
+          accent: PALETTE.indigo
+        },
+        {
+          label: 'TOTAL FEE',
+          value: formatPdfMoney(stats.totalFee),
+          sub: `Avg ${formatPdfMoney(stats.avgFee)} / entry`,
+          accent: PALETTE.primary
+        },
+        {
+          label: 'RECEIVED',
+          value: formatPdfMoney(stats.totalPaid),
+          sub: `${stats.collectionPct}% collected`,
+          accent: PALETTE.green
+        },
+        {
+          label: 'BALANCE DUE',
+          value: formatPdfMoney(stats.balanceDue),
+          sub: stats.unpaidOrPartial > 0 ? `${stats.unpaidOrPartial} unpaid / partial` : 'All settled',
+          accent: stats.balanceDue > 0 ? PALETTE.red : PALETTE.green
+        }
+      ];
+
+  const cardW = (CONTENT_W - gap * (cards.length - 1)) / cards.length;
   const cardH = 54;
-  const cards = [
-    {
-      label: 'ENTRIES',
-      value: String(stats.count),
-      sub: `${stats.completed} done | ${stats.planned} planned`,
-      accent: PALETTE.indigo
-    },
-    {
-      label: 'TOTAL FEE',
-      value: formatPdfMoney(stats.totalFee),
-      sub: `Avg ${formatPdfMoney(stats.avgFee)} / entry`,
-      accent: PALETTE.primary
-    },
-    {
-      label: 'RECEIVED',
-      value: formatPdfMoney(stats.totalPaid),
-      sub: `${stats.collectionPct}% collected`,
-      accent: PALETTE.green
-    },
-    {
-      label: 'BALANCE DUE',
-      value: formatPdfMoney(stats.balanceDue),
-      sub: stats.unpaidOrPartial > 0 ? `${stats.unpaidOrPartial} unpaid / partial` : 'All settled',
-      accent: stats.balanceDue > 0 ? PALETTE.red : PALETTE.green
-    }
-  ];
 
   cards.forEach((card, index) => {
     const x = MARGIN_X + index * (cardW + gap);
@@ -582,33 +648,43 @@ function drawKpiRow(canvas, stats, top) {
   return top + cardH;
 }
 
-function drawContinuationHeader(canvas, range) {
+function drawContinuationHeader(canvas, range, accountHolder) {
   canvas.rect(MARGIN_X, 28, 3, 20, { fill: PALETTE.primary });
   canvas.text('Income Tracker', MARGIN_X + 9, 38, { size: 9.5, bold: true, color: PALETTE.ink });
   canvas.text(`|  ${range.title}`, MARGIN_X + 82, 38, { size: 9, color: PALETTE.primaryDark, bold: true });
-  canvas.text(range.rangeLabel, MARGIN_X + CONTENT_W, 38, { size: 7.8, color: PALETTE.muted, align: 'right' });
+  const right = accountHolder ? `${accountHolder}  |  ${range.rangeLabel}` : range.rangeLabel;
+  canvas.text(truncateText(right, 260, 7.6, false), MARGIN_X + CONTENT_W, 38, {
+    size: 7.6,
+    color: PALETTE.muted,
+    align: 'right'
+  });
   canvas.line(MARGIN_X, 53, MARGIN_X + CONTENT_W, 53, PALETTE.line, 0.7);
   return 64;
 }
 
-function drawTableHeader(canvas, top) {
+function drawTableHeader(canvas, top, cols, excludePrivate) {
   const h = 21;
   canvas.rect(MARGIN_X, top, CONTENT_W, h, { fill: PALETTE.primarySoft, stroke: PALETTE.primaryBorder, lineWidth: 0.5 });
-  canvas.text('DATE', COLS.date.x + 7, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark });
-  canvas.text('ENTRY & DETAILS', COLS.title.x + 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark });
-  canvas.text('COORDINATOR', COLS.coord.x + 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark });
-  canvas.text('FEE', COLS.fee.x + COLS.fee.w - 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark, align: 'right' });
-  canvas.text('PAID', COLS.paid.x + COLS.paid.w - 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark, align: 'right' });
-  canvas.text('STATUS', COLS.status.x + COLS.status.w / 2, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark, align: 'center' });
+  canvas.text('DATE', cols.date.x + 7, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark });
+  canvas.text('ENTRY & DETAILS', cols.title.x + 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark });
+  if (!excludePrivate) {
+    canvas.text('COORDINATOR', cols.coord.x + 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark });
+    canvas.text('FEE', cols.fee.x + cols.fee.w - 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark, align: 'right' });
+    canvas.text('PAID', cols.paid.x + cols.paid.w - 6, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark, align: 'right' });
+  }
+  canvas.text('STATUS', cols.status.x + cols.status.w / 2, top + 13.5, { size: 6.5, bold: true, color: PALETTE.primaryDark, align: 'center' });
   return top + h;
 }
 
-function drawMonthBar(canvas, ym, monthRows, top) {
+function drawMonthBar(canvas, ym, monthRows, top, excludePrivate) {
   const h = 19;
   const stats = summarize(monthRows);
   canvas.rect(MARGIN_X, top, CONTENT_W, h, { fill: PALETTE.violetBg, stroke: PALETTE.primaryBorder, lineWidth: 0.4 });
   canvas.text(monthHeading(ym), MARGIN_X + 7, top + 12.6, { size: 7.2, bold: true, color: PALETTE.primaryDark });
-  const rightMeta = `${stats.count} ${stats.count === 1 ? 'entry' : 'entries'}  |  Fee ${formatPdfMoney(stats.totalFee)}  |  Paid ${formatPdfMoney(stats.totalPaid)}`;
+  const countText = `${stats.count} ${stats.count === 1 ? 'entry' : 'entries'}`;
+  const rightMeta = excludePrivate
+    ? `${countText}  |  ${stats.completed} done  |  ${stats.planned} planned`
+    : `${countText}  |  Fee ${formatPdfMoney(stats.totalFee)}  |  Paid ${formatPdfMoney(stats.totalPaid)}`;
   canvas.text(rightMeta, MARGIN_X + CONTENT_W - 7, top + 12.6, {
     size: 6.8,
     bold: true,
@@ -618,22 +694,23 @@ function drawMonthBar(canvas, ym, monthRows, top) {
   return top + h;
 }
 
-function measureRow(row) {
-  const titleLines = wrapText(row.title || 'Untitled Entry', COLS.title.w - 12, 8.2, true, 2);
+function measureRow(row, cols, excludePrivate) {
+  const titleLines = wrapText(row.title || 'Untitled Entry', cols.title.w - 12, 8.2, true, 2);
   const detailsParts = [row.client_name, row.shoot_type, row.venue, row.location].filter((v) => String(v || '').trim());
   const detailLines = detailsParts.length
-    ? wrapText(detailsParts.join(' | '), COLS.title.w - 12, 6.7, false, 2)
+    ? wrapText(detailsParts.join(' | '), cols.title.w - 12, 6.7, false, 2)
     : [];
   const timeText = [formatTime12(row.start_time), formatTime12(row.end_time)].filter(Boolean).join(' - ');
   const multiDay = row.end_date && String(row.end_date).slice(0, 10) !== String(row.shoot_date).slice(0, 10);
   const dateLines = 1 + (multiDay ? 1 : 0) + (timeText ? 1 : 0);
   const contentLinesHeight = titleLines.length * 10.5 + (detailLines.length ? detailLines.length * 8.6 + 1 : 0);
   const dateHeight = dateLines * 9.5;
-  const h = Math.max(33, Math.max(contentLinesHeight, dateHeight) + 12);
+  const minH = excludePrivate ? 28 : 33;
+  const h = Math.max(minH, Math.max(contentLinesHeight, dateHeight) + 12);
   return { titleLines, detailLines, timeText, multiDay, h };
 }
 
-function drawRow(canvas, row, metrics, top, { zebra, isToday }) {
+function drawRow(canvas, row, metrics, top, cols, { zebra, isToday, excludePrivate }) {
   const { titleLines, detailLines, timeText, multiDay, h } = metrics;
   const bg = isToday ? PALETTE.todayBg : zebra ? PALETTE.zebraBg : PALETTE.surface;
   canvas.rect(MARGIN_X, top, CONTENT_W, h, { fill: bg });
@@ -643,18 +720,18 @@ function drawRow(canvas, row, metrics, top, { zebra, isToday }) {
   // Date column
   const dateKey = String(row.shoot_date || '').slice(0, 10);
   let dy = top + 12.5;
-  canvas.text(formatShortDateWithDay(dateKey), COLS.date.x + 7, dy, {
+  canvas.text(formatShortDateWithDay(dateKey), cols.date.x + 7, dy, {
     size: 7.2,
     bold: true,
     color: isToday ? PALETTE.primaryDark : PALETTE.ink
   });
   if (multiDay) {
     dy += 9.5;
-    canvas.text(`to ${formatShortDayMonth(row.end_date)}`, COLS.date.x + 7, dy, { size: 6.4, color: PALETTE.muted });
+    canvas.text(`to ${formatShortDayMonth(row.end_date)}`, cols.date.x + 7, dy, { size: 6.4, color: PALETTE.muted });
   }
   if (timeText) {
     dy += 9.5;
-    canvas.text(truncateText(timeText, COLS.date.w - 10, 6.2, false), COLS.date.x + 7, dy, {
+    canvas.text(truncateText(timeText, cols.date.w - 10, 6.2, false), cols.date.x + 7, dy, {
       size: 6.2,
       color: PALETTE.muted
     });
@@ -663,19 +740,33 @@ function drawRow(canvas, row, metrics, top, { zebra, isToday }) {
   // Title & details column
   let ty = top + 12.5;
   for (const line of titleLines) {
-    canvas.text(line, COLS.title.x + 6, ty, { size: 8.2, bold: true, color: PALETTE.ink });
+    canvas.text(line, cols.title.x + 6, ty, { size: 8.2, bold: true, color: PALETTE.ink });
     ty += 10.5;
   }
   if (detailLines.length) {
     ty += 0.5;
     for (const line of detailLines) {
-      canvas.text(line, COLS.title.x + 6, ty, { size: 6.7, color: PALETTE.muted });
+      canvas.text(line, cols.title.x + 6, ty, { size: 6.7, color: PALETTE.muted });
       ty += 8.6;
     }
   }
 
+  const statusStyle =
+    appStatus(row.status) === 'completed'
+      ? { label: 'DONE', bg: PALETTE.indigoBg, color: PALETTE.indigoText }
+      : { label: 'PLANNED', bg: PALETTE.violetBg, color: PALETTE.violetText };
+
+  const pillW = excludePrivate ? 56 : 50;
+  const pillH = 11.5;
+  const pillX = cols.status.x + (cols.status.w - pillW) / 2;
+
+  if (excludePrivate) {
+    canvas.pill(statusStyle.label, pillX, top + (h - pillH) / 2, pillW, pillH, statusStyle);
+    return top + h;
+  }
+
   // Coordinator
-  canvas.text(truncateText(row.coordinator || '-', COLS.coord.w - 10, 7.2, false), COLS.coord.x + 6, top + 13, {
+  canvas.text(truncateText(row.coordinator || '-', cols.coord.w - 10, 7.2, false), cols.coord.x + 6, top + 13, {
     size: 7.2,
     color: PALETTE.inkSoft
   });
@@ -684,39 +775,32 @@ function drawRow(canvas, row, metrics, top, { zebra, isToday }) {
   const fee = Math.max(0, Number(row.fee) || 0);
   const paid = Math.max(0, Number(row.paid_amount) || 0);
   const balance = Math.max(0, fee - paid);
-  canvas.text(formatPdfMoney(fee), COLS.fee.x + COLS.fee.w - 6, top + 13, {
+  canvas.text(formatPdfMoney(fee), cols.fee.x + cols.fee.w - 6, top + 13, {
     size: 7.5,
     bold: true,
     color: PALETTE.ink,
     align: 'right'
   });
-  canvas.text(formatPdfMoney(paid), COLS.paid.x + COLS.paid.w - 6, top + 13, {
+  canvas.text(formatPdfMoney(paid), cols.paid.x + cols.paid.w - 6, top + 13, {
     size: 7.3,
     color: paid > 0 ? PALETTE.green : PALETTE.muted,
     align: 'right'
   });
   if (balance > 0) {
-    canvas.text(`Due ${formatPdfMoney(balance)}`, COLS.paid.x + COLS.paid.w - 6, top + 22.5, {
+    canvas.text(`Due ${formatPdfMoney(balance)}`, cols.paid.x + cols.paid.w - 6, top + 22.5, {
       size: 5.8,
       color: PALETTE.red,
       align: 'right'
     });
   }
 
-  // Status pills
-  const pillW = 50;
-  const pillH = 11.5;
-  const pillX = COLS.status.x + (COLS.status.w - pillW) / 2;
+  // Stacked Payment + Status pills
   const payStyle =
     row.payment_status === 'paid'
       ? { label: 'PAID', bg: PALETTE.greenBg, color: PALETTE.greenText }
       : row.payment_status === 'partial'
         ? { label: 'PARTIAL', bg: PALETTE.amberBg, color: PALETTE.amberText }
         : { label: 'UNPAID', bg: PALETTE.redBg, color: PALETTE.redText };
-  const statusStyle =
-    appStatus(row.status) === 'completed'
-      ? { label: 'DONE', bg: PALETTE.indigoBg, color: PALETTE.indigoText }
-      : { label: 'PLANNED', bg: PALETTE.violetBg, color: PALETTE.violetText };
 
   canvas.pill(payStyle.label, pillX, top + 5.5, pillW, pillH, payStyle);
   canvas.pill(statusStyle.label, pillX, top + 19, pillW, pillH, statusStyle);
@@ -724,7 +808,7 @@ function drawRow(canvas, row, metrics, top, { zebra, isToday }) {
   return top + h;
 }
 
-function drawTotalsBar(canvas, stats, top) {
+function drawTotalsBar(canvas, stats, top, cols, excludePrivate) {
   const h = 28;
   canvas.roundedRect(MARGIN_X, top, CONTENT_W, h, 5, {
     fill: PALETTE.primarySoft,
@@ -736,20 +820,31 @@ function drawTotalsBar(canvas, stats, top) {
     bold: true,
     color: PALETTE.primaryDark
   });
-  canvas.text(formatPdfMoney(stats.totalFee), COLS.fee.x + COLS.fee.w - 6, top + 17.5, {
+
+  if (excludePrivate) {
+    canvas.text(`${stats.completed} done  |  ${stats.planned} planned`, MARGIN_X + CONTENT_W - 10, top + 17.5, {
+      size: 8,
+      bold: true,
+      color: PALETTE.inkSoft,
+      align: 'right'
+    });
+    return top + h;
+  }
+
+  canvas.text(formatPdfMoney(stats.totalFee), cols.fee.x + cols.fee.w - 6, top + 17.5, {
     size: 8.2,
     bold: true,
     color: PALETTE.ink,
     align: 'right'
   });
-  canvas.text(formatPdfMoney(stats.totalPaid), COLS.paid.x + COLS.paid.w - 6, top + 17.5, {
+  canvas.text(formatPdfMoney(stats.totalPaid), cols.paid.x + cols.paid.w - 6, top + 17.5, {
     size: 8.2,
     bold: true,
     color: PALETTE.green,
     align: 'right'
   });
   const dueText = stats.balanceDue > 0 ? `Due ${formatPdfMoney(stats.balanceDue)}` : 'All Paid';
-  canvas.text(dueText, COLS.status.x + COLS.status.w / 2, top + 17.5, {
+  canvas.text(dueText, cols.status.x + cols.status.w / 2, top + 17.5, {
     size: 7.2,
     bold: true,
     color: stats.balanceDue > 0 ? PALETTE.red : PALETTE.green,
@@ -758,9 +853,12 @@ function drawTotalsBar(canvas, stats, top) {
   return top + h;
 }
 
-function drawFooter(canvas, range, pageNum, totalPages) {
+function drawFooter(canvas, range, accountHolder, pageNum, totalPages) {
   canvas.line(MARGIN_X, FOOTER_Y, MARGIN_X + CONTENT_W, FOOTER_Y, PALETTE.line, 0.55);
-  canvas.text(`Income Tracker  |  ${range.rangeLabel}`, MARGIN_X, FOOTER_Y + 13, {
+  const left = accountHolder
+    ? `Income Tracker  |  ${accountHolder}  |  ${range.rangeLabel}`
+    : `Income Tracker  |  ${range.rangeLabel}`;
+  canvas.text(truncateText(left, 420, 6.8, false), MARGIN_X, FOOTER_Y + 13, {
     size: 6.8,
     color: PALETTE.muted
   });
@@ -783,7 +881,6 @@ function assemblePdf(streams) {
   const objects = [];
   const kids = [];
 
-  // 1: Catalog, 2: Pages, 3: Helvetica, 4: Helvetica-Bold
   for (let i = 0; i < pageCount; i += 1) kids.push(`${5 + i * 2} 0 R`);
   objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
   objects.push(`2 0 obj\n<< /Type /Pages /Kids [ ${kids.join(' ')} ] /Count ${pageCount} >>\nendobj\n`);
@@ -833,54 +930,60 @@ function assemblePdf(streams) {
  * @param {{
  *   range: ReturnType<typeof resolveScheduleRange>,
  *   today: string,
- *   filterSummary?: string
+ *   accountHolder?: string,
+ *   filterSummary?: string,
+ *   excludePrivate?: boolean
  * }} options
  * @returns {Uint8Array} valid PDF 1.4 bytes
  */
-export function buildSchedulePdf(rows, { range, today, filterSummary = '' }) {
+export function buildSchedulePdf(
+  rows,
+  { range, today, accountHolder = '', filterSummary = '', excludePrivate = false }
+) {
   const sorted = sortChronologically(rows || []);
   const stats = summarize(sorted);
   const groups = groupByYearMonth(sorted);
+  const cols = excludePrivate ? CLEAN_COLS : FULL_COLS;
   const showMonthHeaders = range.period === 'year' || range.period === 'all' || groups.size > 1;
 
   const pages = [];
   let canvas = new PageCanvas();
   pages.push(canvas);
 
-  let y = drawHeroBanner(canvas, range, { generatedOn: today, filterSummary });
-  y = drawKpiRow(canvas, stats, y + 12) + 14;
-  y = drawTableHeader(canvas, y);
+  let y = drawHeroBanner(canvas, range, { generatedOn: today, filterSummary, accountHolder });
+  y = drawKpiRow(canvas, stats, y + 12, excludePrivate) + 14;
+  y = drawTableHeader(canvas, y, cols, excludePrivate);
 
   const newPage = () => {
     canvas = new PageCanvas();
     pages.push(canvas);
-    y = drawContinuationHeader(canvas, range);
-    y = drawTableHeader(canvas, y);
+    y = drawContinuationHeader(canvas, range, accountHolder);
+    y = drawTableHeader(canvas, y, cols, excludePrivate);
   };
 
   let rowIndex = 0;
   for (const [ym, monthRows] of groups.entries()) {
     if (showMonthHeaders) {
-      const firstRowH = measureRow(monthRows[0]).h;
+      const firstRowH = measureRow(monthRows[0], cols, excludePrivate).h;
       if (y + 19 + firstRowH > MAX_CONTENT_Y) newPage();
-      y = drawMonthBar(canvas, ym, monthRows, y);
+      y = drawMonthBar(canvas, ym, monthRows, y, excludePrivate);
     }
     for (const row of monthRows) {
-      const metrics = measureRow(row);
+      const metrics = measureRow(row, cols, excludePrivate);
       if (y + metrics.h > MAX_CONTENT_Y) newPage();
       const dateKey = String(row.shoot_date || '').slice(0, 10);
       const endKey = row.end_date ? String(row.end_date).slice(0, 10) : dateKey;
       const isToday = Boolean(today) && dateKey <= today && today <= (endKey >= dateKey ? endKey : dateKey);
-      y = drawRow(canvas, row, metrics, y, { zebra: rowIndex % 2 === 1, isToday });
+      y = drawRow(canvas, row, metrics, y, cols, { zebra: rowIndex % 2 === 1, isToday, excludePrivate });
       rowIndex += 1;
     }
   }
 
   if (y + 38 > MAX_CONTENT_Y) newPage();
-  drawTotalsBar(canvas, stats, y + 10);
+  drawTotalsBar(canvas, stats, y + 10, cols, excludePrivate);
 
   const totalPages = pages.length;
-  pages.forEach((page, i) => drawFooter(page, range, i + 1, totalPages));
+  pages.forEach((page, i) => drawFooter(page, range, accountHolder, i + 1, totalPages));
 
   return assemblePdf(pages.map((page) => page.toStream()));
 }
