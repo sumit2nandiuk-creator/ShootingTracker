@@ -34,10 +34,18 @@ export class DashboardView {
     const avgChart = $('#chart-monthly-avg');
     if (avgChart) {
       avgChart.addEventListener('click', (event) => {
-        const bar = event.target.closest('.bar[data-val]');
-        if (!bar) return;
-        const suffix = bar.dataset.note ? ` (${bar.dataset.note})` : '';
-        this.actions.notify(`${bar.dataset.lbl}: ${formatMoney(bar.dataset.val)} avg${suffix}`);
+        const point = event.target.closest('.line-point[data-val]');
+        if (!point) return;
+        const suffix = point.dataset.note ? ` (${point.dataset.note})` : '';
+        this.actions.notify(`${point.dataset.lbl}: ${formatMoney(point.dataset.val)} avg${suffix}`);
+      });
+      avgChart.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const point = event.target.closest('.line-point[data-val]');
+        if (!point) return;
+        event.preventDefault();
+        const suffix = point.dataset.note ? ` (${point.dataset.note})` : '';
+        this.actions.notify(`${point.dataset.lbl}: ${formatMoney(point.dataset.val)} avg${suffix}`);
       });
     }
   }
@@ -171,16 +179,19 @@ export class DashboardView {
       const [year, month] = ym.split('-').map(Number);
       return `${MONTH_SHORT[month - 1]} ${String(year).slice(2)}`;
     };
-    wrap.innerHTML = barChart(
-      months.map((month) => ({
-        label: label(month.ym),
-        axis: label(month.ym),
-        value: month.avg,
-        max,
-        note: `${month.paidShoots} ${month.paidShoots === 1 ? 'paid shoot' : 'paid shoots'}`,
-        detail: `${label(month.ym)} — ${formatMoney(month.avg)} avg (${month.paidShoots} ${month.paidShoots === 1 ? 'paid shoot' : 'paid shoots'})`
-      })),
-      'paid'
+    wrap.innerHTML = lineChart(
+      months.map((month) => {
+        const paidLabel = `${month.paidShoots} ${month.paidShoots === 1 ? 'paid shoot' : 'paid shoots'}`;
+        return {
+          label: label(month.ym),
+          axis: label(month.ym),
+          value: month.avg,
+          max,
+          note: paidLabel,
+          detail: `${label(month.ym)} — ${formatMoney(month.avg)} avg (${paidLabel})`
+        };
+      }),
+      chartWidth
     );
     if (range) {
       range.textContent =
@@ -445,6 +456,67 @@ export function averageMonths(monthly, chartWidth, viewportWidth, currentMonth) 
     const paidShootsTotal = +row.paid_shoots_total || 0;
     return { ym: row.ym, paidShoots, avg: paidShoots > 0 ? Math.round(paidShootsTotal / paidShoots) : 0 };
   });
+}
+
+export function lineChart(points, chartWidth = 420) {
+  if (!points || !points.length) return '';
+  const height = 205;
+  const padTop = 30;
+  const padBottom = 26;
+  const padX = 26;
+  const width = Math.max(260, Math.round(chartWidth) || 420);
+  const plotW = Math.max(1, width - padX * 2);
+  const plotH = height - padTop - padBottom;
+  const baseY = padTop + plotH;
+  const max = Math.max(...points.map((point) => +point.max || +point.value || 0), 1);
+  const fmt = (n) => Number(n).toFixed(1);
+
+  const coords = points.map((point, index) => {
+    const x = points.length === 1 ? padX + plotW / 2 : padX + (plotW * index) / (points.length - 1);
+    const value = Math.max(0, +point.value || 0);
+    const y = baseY - (value / max) * plotH;
+    return { ...point, value, x, y };
+  });
+
+  const gridYs = [padTop, padTop + plotH / 2, baseY];
+  const linePath =
+    coords.length > 1
+      ? `M ${coords.map((p) => `${fmt(p.x)},${fmt(p.y)}`).join(' L ')}`
+      : '';
+  const areaPath =
+    coords.length > 1
+      ? `${linePath} L ${fmt(coords[coords.length - 1].x)},${fmt(baseY)} L ${fmt(coords[0].x)},${fmt(baseY)} Z`
+      : '';
+
+  return `<svg class="line-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Average payment per paid shoot by month">
+    <defs>
+      <linearGradient id="avg-line-grad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--green)" stop-opacity="0.26"></stop>
+        <stop offset="100%" stop-color="var(--green)" stop-opacity="0.02"></stop>
+      </linearGradient>
+    </defs>
+    ${gridYs
+      .map(
+        (y, i) =>
+          `<line class="line-grid${i === gridYs.length - 1 ? ' is-base' : ''}" x1="${padX}" y1="${fmt(y)}" x2="${width - padX}" y2="${fmt(y)}"></line>`
+      )
+      .join('')}
+    ${areaPath ? `<path class="line-area" d="${areaPath}" fill="url(#avg-line-grad)"></path>` : ''}
+    ${linePath ? `<path class="line-path" d="${linePath}"></path>` : ''}
+    ${coords
+      .map((p) => {
+        const detail = p.detail || `${p.label} — ${formatMoney(p.value)}`;
+        const valText = p.value ? formatMoneyShort(p.value) : '';
+        return `<g class="line-point" tabindex="0" role="button" aria-label="${escapeHtml(detail)}" data-lbl="${escapeHtml(p.label)}" data-val="${p.value}"${p.note ? ` data-note="${escapeHtml(p.note)}"` : ''}>
+          <title>${escapeHtml(detail)}</title>
+          <circle class="line-hit" cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="16"></circle>
+          <circle class="line-dot" cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="4.5"></circle>
+          ${valText ? `<text class="line-val" x="${fmt(p.x)}" y="${fmt(Math.max(12, p.y - 10))}" text-anchor="middle">${escapeHtml(valText)}</text>` : ''}
+        </g>
+        <text class="line-axis" x="${fmt(p.x)}" y="${height - 8}" text-anchor="middle">${escapeHtml(p.axis)}</text>`;
+      })
+      .join('')}
+  </svg>`;
 }
 
 function barChart(bars, barClass = 'fee') {
