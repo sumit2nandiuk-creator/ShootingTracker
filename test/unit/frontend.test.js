@@ -721,6 +721,26 @@ test('the profile avatar falls back through name, email and a placeholder', asyn
     httpsUrl: '',
     webcalUrl: ''
   });
+  const nowMs = Date.parse('2026-12-19T18:00:00Z');
+  assert.equal(ProfileView.formatSyncSummary({ lastPolledAt: null }, nowMs).state, 'waiting');
+  const appleOk = ProfileView.formatSyncSummary(
+    { lastPolledAt: '2026-12-19T17:52:00Z', lastPolledAgent: 'Apple Calendar', pollCount: 3 },
+    nowMs
+  );
+  assert.equal(appleOk.state, 'ok');
+  assert.equal(appleOk.text, 'Last synced: 8 min ago · Apple Calendar');
+  assert.equal(appleOk.detail, '3 checks recorded');
+  const appleStale = ProfileView.formatSyncSummary(
+    { lastPolledAt: '2026-12-19T12:00:00Z', lastPolledAgent: 'Apple Calendar', pollCount: 1 },
+    nowMs
+  );
+  assert.equal(appleStale.state, 'stale');
+  const googleOk = ProfileView.formatSyncSummary(
+    { lastPolledAt: '2026-12-18T22:00:00Z', lastPolledAgent: 'Google Calendar', pollCount: 5 },
+    nowMs
+  );
+  assert.equal(googleOk.state, 'ok');
+  assert.equal(googleOk.text, 'Last synced: 20 hr ago · Google Calendar');
 });
 
 test('the API facade maps calendar subscription feed calls with viewing scope', async () => {

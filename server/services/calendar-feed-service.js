@@ -3,6 +3,7 @@
 const { NotFoundError, ValidationError } = require('../core/errors');
 const {
   buildCalendarFeedIcs,
+  classifyCalendarClient,
   computeFeedEtag,
   generateFeedToken,
   isValidFeedToken
@@ -91,10 +92,10 @@ class CalendarFeedService {
    * unknown, revoked, or deactivated-user tokens so callers always answer 404.
    *
    * @param {string} token
-   * @param {{ now?: Date }} [options]
+   * @param {{ now?: Date, userAgent?: string }} [options]
    * @returns {Promise<{ filename: string, ics: string, etag: string }|null>}
    */
-  async renderFeedByToken(token, { now } = {}) {
+  async renderFeedByToken(token, { now, userAgent } = {}) {
     if (!isValidFeedToken(token)) return null;
     await this.schemaInitializer.ensureApplied();
     const feed = await this.calendarFeedRepository.findByToken(token);
@@ -108,6 +109,16 @@ class CalendarFeedService {
       includePrivate: Boolean(feed.include_private),
       now
     });
+
+    if (typeof this.calendarFeedRepository.recordPoll === 'function') {
+      try {
+        await this.calendarFeedRepository.recordPoll(feed.owner_id, {
+          clientLabel: classifyCalendarClient(userAgent)
+        });
+      } catch {
+        /* sync telemetry must never prevent delivering the calendar feed */
+      }
+    }
 
     return {
       filename: 'income-tracker-schedule.ics',
@@ -124,6 +135,9 @@ function presentStatus(row) {
       token: null,
       feedPath: null,
       includePrivate: false,
+      lastPolledAt: null,
+      lastPolledAgent: null,
+      pollCount: 0,
       updatedAt: null
     };
   }
@@ -132,6 +146,9 @@ function presentStatus(row) {
     token: row.token,
     feedPath: `${FEED_PATH_PREFIX}${row.token}.ics`,
     includePrivate: Boolean(row.include_private),
+    lastPolledAt: row.last_polled_at || null,
+    lastPolledAgent: row.last_polled_agent || null,
+    pollCount: Number(row.poll_count) || 0,
     updatedAt: row.updated_at || null
   };
 }

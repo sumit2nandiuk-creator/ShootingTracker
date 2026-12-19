@@ -53,6 +53,42 @@ function computeFeedEtag(ics) {
 }
 
 /**
+ * Turn a raw User-Agent header into a short privacy-safe calendar client label.
+ * Never stores the raw User-Agent string in the database.
+ */
+function classifyCalendarClient(userAgent) {
+  const ua = String(userAgent || '').trim().toLowerCase();
+  if (!ua) return null;
+  if (ua.includes('google-calendar-importer') || ua.includes('google calendar') || ua.includes('googlebot') || ua.includes('google')) {
+    return 'Google Calendar';
+  }
+  if (
+    ua.includes('calendaragent') ||
+    ua.includes('dataaccessd') ||
+    ua.includes('calendarkit') ||
+    ua.includes('ical/') ||
+    ua.includes('cfnetwork') ||
+    ua.includes('darwin/') ||
+    ua.includes('coredata')
+  ) {
+    return 'Apple Calendar';
+  }
+  if (ua.includes('outlook') || ua.includes('microsoft') || ua.includes('exchange') || ua.includes('office')) {
+    return 'Outlook';
+  }
+  if (ua.includes('thunderbird') || ua.includes('lightning')) {
+    return 'Thunderbird';
+  }
+  if (ua.includes('mozilla/') || ua.includes('chrome/') || ua.includes('safari/') || ua.includes('firefox/') || ua.includes('edg/')) {
+    return 'Browser';
+  }
+  if (ua.includes('curl/') || ua.includes('wget/') || ua.includes('python') || ua.includes('node')) {
+    return 'Script / test';
+  }
+  return 'Calendar app';
+}
+
+/**
  * Build a live RFC 5545 iCalendar (.ics) subscription feed from an account's
  * current rows.
  *
@@ -289,5 +325,6 @@ module.exports = {
   generateFeedToken,
   isValidFeedToken,
   computeFeedEtag,
+  classifyCalendarClient,
   buildCalendarFeedIcs
 };

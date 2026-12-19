@@ -105,11 +105,14 @@ CREATE INDEX IF NOT EXISTS media_shoot_idx ON media (shoot_id);
 
 -- ---------- calendar feeds (live .ics subscription links) ----------
 CREATE TABLE IF NOT EXISTS calendar_feeds (
-  owner_id        INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
-  token           TEXT NOT NULL,
-  include_private BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  owner_id          INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+  token             TEXT NOT NULL,
+  include_private   BOOLEAN NOT NULL DEFAULT FALSE,
+  last_polled_at    TIMESTAMPTZ,
+  last_polled_agent TEXT,
+  poll_count        INTEGER NOT NULL DEFAULT 0,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS calendar_feeds_token_uq
@@ -120,6 +123,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS calendar_feeds_token_uq
 -- these idempotent statements bring an older database up to the same shape.
 ALTER TABLE app_users
   ADD COLUMN IF NOT EXISTS tour_completed BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE calendar_feeds
+  ADD COLUMN IF NOT EXISTS last_polled_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS last_polled_agent TEXT,
+  ADD COLUMN IF NOT EXISTS poll_count INTEGER NOT NULL DEFAULT 0;
 
 ALTER TABLE shoots
   ADD COLUMN IF NOT EXISTS owner_id INTEGER;
