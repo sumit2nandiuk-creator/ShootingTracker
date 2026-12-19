@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=40" />
+  <link rel="stylesheet" href="css/app.css?v=41" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -106,11 +106,17 @@
       </div>
       <div id="kpi-row" class="kpi-row"></div>
       <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h3 id="chart-title">Earnings by Month</h3><span class="muted" id="chart-range"></span></div>
-          <div id="chart-monthly" class="chart-area"></div>
+        <div class="chart-stack">
+          <div class="card">
+            <div class="card-head"><h3 id="chart-title">Earnings by Month</h3><span class="muted" id="chart-range"></span></div>
+            <div id="chart-monthly" class="chart-area"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 id="chart-avg-title">Avg. Payment per Shoot</h3><span class="muted" id="chart-avg-range"></span></div>
+            <div id="chart-monthly-avg" class="chart-area"></div>
+          </div>
         </div>
-        <div class="card">
+        <div class="card donut-card">
           <div class="card-head"><h3>Entries by Status</h3></div>
           <div id="chart-status" class="donut-wrap"></div>
         </div>
@@ -349,6 +355,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=42"></script>
+  <script type="module" src="js/app/main.js?v=43"></script>
 </body>
 </html>
