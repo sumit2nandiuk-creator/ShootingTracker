@@ -524,6 +524,57 @@ test('the shoots table groups rows by month in API order', async () => {
   assert.equal(groups.get('2026-05').length, 2);
 });
 
+test('the shoots table highlights entries occurring on today including multi-day spans', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const { ShootsView, isShootOnDate } = await load('ui/shoots-view.js');
+
+  assert.equal(isShootOnDate({ shoot_date: '2026-12-19' }, '2026-12-19'), true);
+  assert.equal(isShootOnDate({ shoot_date: '2026-12-19T00:00:00.000Z' }, '2026-12-19'), true);
+  assert.equal(isShootOnDate({ shoot_date: '2026-12-18', end_date: '2026-12-20' }, '2026-12-19'), true);
+  assert.equal(isShootOnDate({ shoot_date: '2026-12-18', end_date: '2026-12-18' }, '2026-12-19'), false);
+  assert.equal(isShootOnDate({ shoot_date: '2026-12-20' }, '2026-12-19'), false);
+  assert.equal(isShootOnDate({ shoot_date: null }, '2026-12-19'), false);
+
+  const count = { textContent: '' };
+  const reset = { hidden: true };
+  const table = { innerHTML: '' };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      querySelector(selector) {
+        if (selector === '#shoots-count') return count;
+        if (selector === '#btn-shoots-reset') return reset;
+        if (selector === '#shoots-table') return table;
+        return null;
+      },
+      querySelectorAll() {
+        return [];
+      }
+    }
+  });
+
+  try {
+    const view = new ShootsView({
+      api: {},
+      actions: { openShoot() {} },
+      today: () => new Date(2026, 11, 19, 12, 0, 0)
+    });
+    view.rows = [
+      { id: 1, title: 'Yesterday', shoot_date: '2026-12-18', fee: 1000, payment_status: 'paid', status: 'completed' },
+      { id: 2, title: 'Today', shoot_date: '2026-12-19', fee: 2000, payment_status: 'unpaid', status: 'planned' },
+      { id: 3, title: 'Spanning', shoot_date: '2026-12-18', end_date: '2026-12-20', fee: 3000, payment_status: 'unpaid', status: 'planned' }
+    ];
+    view.render();
+
+    assert.doesNotMatch(table.innerHTML, /<tr[^>]*class="is-today"[^>]*data-id="1"/);
+    assert.match(table.innerHTML, /<tr class="is-today" aria-current="date" data-id="2"/);
+    assert.match(table.innerHTML, /<tr class="is-today" aria-current="date" data-id="3"/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
+
 test('open popups lock background scrolling until the last stacked popup closes', async () => {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');

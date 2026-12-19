@@ -1,5 +1,5 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
-import { formatDate, formatMoney, formatMonth, formatShortDate, daySpan } from '../core/format.js';
+import { dayKey, formatDate, formatMoney, formatMonth, formatShortDate, daySpan } from '../core/format.js';
 import { paymentLabel, statusPill } from '../domain/shoot-status.js';
 import { animateDisclosure } from '../core/motion.js';
 
@@ -54,7 +54,8 @@ export class ShootsView {
     }
 
     const now = this.today();
-    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const todayKey = dayKey(now);
+    const currentMonth = todayKey.slice(0, 7);
     const groups = groupByMonth(this.rows);
 
     wrap.innerHTML = [...groups.entries()]
@@ -62,7 +63,7 @@ export class ShootsView {
         ([yearMonth, monthRows]) => `
     <details class="shoot-month" ${this.expandAll || yearMonth === currentMonth ? 'open' : ''}>
       <summary><span>${escapeHtml(yearMonth === 'undated' ? 'Undated' : formatMonth(yearMonth))}</span><span class="month-count">${monthRows.length} entr${monthRows.length === 1 ? 'y' : 'ies'}</span></summary>
-      <div class="shoot-month-body">${monthTable(monthRows)}</div>
+      <div class="shoot-month-body">${monthTable(monthRows, todayKey)}</div>
     </details>`
       )
       .join('');
@@ -85,17 +86,29 @@ export function groupByMonth(rows) {
   return groups;
 }
 
-function monthTable(rows) {
+/**
+ * Whether a shoot falls on `todayKey` (`YYYY-MM-DD`), including multi-day
+ * entries whose `shoot_date`–`end_date` range spans that date.
+ */
+export function isShootOnDate(shoot, todayKey) {
+  if (!todayKey || !shoot || !shoot.shoot_date) return false;
+  const start = String(shoot.shoot_date).slice(0, 10);
+  const end = shoot.end_date ? String(shoot.end_date).slice(0, 10) : start;
+  return start <= todayKey && todayKey <= (end >= start ? end : start);
+}
+
+function monthTable(rows, todayKey) {
   return `
     <table class="shoots-table">
       <thead><tr><th>Date</th><th>Title</th><th>Coordinator</th><th class="num">Amount</th><th class="col-pay">Payment</th><th class="col-status">Status</th></tr></thead>
-      <tbody>${rows.map(shootRow).join('')}</tbody>
+      <tbody>${rows.map((shoot) => shootRow(shoot, todayKey)).join('')}</tbody>
     </table>`;
 }
 
-function shootRow(shoot) {
+function shootRow(shoot, todayKey) {
   const paid = shoot.payment_status === 'paid';
   const payment = paymentLabel(shoot.payment_status);
+  const isToday = isShootOnDate(shoot, todayKey);
   const multiDay = shoot.end_date && shoot.end_date !== shoot.shoot_date;
   const span = multiDay ? daySpan(shoot.shoot_date, shoot.end_date) : 0;
   const fullDate = multiDay
@@ -103,7 +116,7 @@ function shootRow(shoot) {
     : formatDate(shoot.shoot_date);
 
   return `
-          <tr data-id="${shoot.id}" title="${escapeHtml(fullDate)}">
+          <tr${isToday ? ' class="is-today" aria-current="date"' : ''} data-id="${shoot.id}" title="${escapeHtml(fullDate)}">
             <td class="td-mono cell-date"><span class="d-full">${formatDate(shoot.shoot_date)}</span><span class="d-short">${escapeHtml(formatShortDate(shoot.shoot_date))}</span>${multiDay ? `<span class="cell-range"> → ${formatDate(shoot.end_date)}</span>` : ''}${span > 1 ? `<span class="cell-days" title="${span}-day entry">+${span - 1}d</span>` : ''}</td>
             <td class="cell-title">${escapeHtml(shoot.title)}</td>
             <td class="cell-coord">${escapeHtml(shoot.coordinator || '—')}</td>
