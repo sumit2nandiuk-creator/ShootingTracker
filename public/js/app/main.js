@@ -320,8 +320,14 @@ class Application {
     this.#syncFilterVisibility(view);
     this.store.update({ filters: this.filterBar.read() });
 
-    const shouldShowLoader = view !== 'profile' && document.body.classList.contains('app-ready');
-    const loadToken = shouldShowLoader ? this.tabLoader.begin() : (this.tabLoader.clear(), null);
+    const loadSections = {
+      dashboard: '#view-dashboard',
+      calendar: '#cal-body',
+      shoots: '#shoots-table'
+    };
+    const section = loadSections[view] ? $(loadSections[view]) : null;
+    const shouldShowLoader = Boolean(section) && document.body.classList.contains('app-ready');
+    const loadToken = shouldShowLoader ? this.tabLoader.begin(section) : (this.tabLoader.clear(), null);
     const done = this.refresh(false);
     if (loadToken === null) return done;
     return done.finally(() => this.tabLoader.end(loadToken));

@@ -1268,39 +1268,88 @@ test('toaster replaces the previous popup instead of stacking multiple toasts', 
   }
 });
 
-test('tabLoader keeps the loader visible until the latest tab load settles', async () => {
-  const { TabLoader } = await load('ui/tab-loader.js');
-  const classes = new Set();
-  const attrs = new Map();
-  const element = {
-    classList: {
-      add: (...names) => names.forEach((n) => classes.add(n)),
-      remove: (...names) => names.forEach((n) => classes.delete(n)),
-      contains: (name) => classes.has(name)
-    },
-    setAttribute: (k, v) => attrs.set(k, v)
+test('tabLoader scopes the loader to the loading section until the latest load settles', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const makeContainer = () => {
+    const classes = new Set();
+    const attrs = new Map();
+    const children = [];
+    return {
+      classes,
+      attrs,
+      children,
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        remove: (...names) => names.forEach((n) => classes.delete(n)),
+        contains: (name) => classes.has(name)
+      },
+      setAttribute: (k, v) => attrs.set(k, v),
+      removeAttribute: (k) => attrs.delete(k),
+      appendChild(child) {
+        child.parent = this;
+        children.push(child);
+      }
+    };
   };
-  const loader = new TabLoader({ element });
 
-  const first = loader.begin();
-  assert.equal(classes.has('is-active'), true);
-  assert.equal(attrs.get('aria-hidden'), 'false');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement() {
+        const attrs = new Map();
+        return {
+          className: '',
+          innerHTML: '',
+          parent: null,
+          setAttribute: (k, v) => attrs.set(k, v),
+          getAttribute: (k) => attrs.get(k),
+          remove() {
+            if (!this.parent) return;
+            const idx = this.parent.children.indexOf(this);
+            if (idx >= 0) this.parent.children.splice(idx, 1);
+            this.parent = null;
+          }
+        };
+      }
+    }
+  });
 
-  // A second tab starts loading before the first finishes
-  const second = loader.begin();
-  loader.end(first);
-  assert.equal(classes.has('is-active'), true);
-  assert.equal(attrs.get('aria-hidden'), 'false');
+  try {
+    const { TabLoader } = await load('ui/tab-loader.js');
+    const loader = new TabLoader();
+    const calendarBody = makeContainer();
+    const shootsTable = makeContainer();
 
-  loader.end(second);
-  assert.equal(classes.has('is-active'), false);
-  assert.equal(attrs.get('aria-hidden'), 'true');
+    const first = loader.begin(calendarBody);
+    assert.equal(calendarBody.classes.has('section-loading'), true);
+    assert.equal(calendarBody.attrs.get('aria-busy'), 'true');
+    assert.equal(calendarBody.children.length, 1);
+    assert.equal(calendarBody.children[0].className, 'section-loader');
+    assert.equal(shootsTable.children.length, 0);
 
-  // Instant local tab clears an active loader and invalidates its token
-  const third = loader.begin();
-  loader.clear();
-  assert.equal(classes.has('is-active'), false);
-  assert.equal(attrs.get('aria-hidden'), 'true');
-  loader.end(third);
-  assert.equal(classes.has('is-active'), false);
+    // Switching tabs moves the loader strictly to the new section and invalidates the old token
+    const second = loader.begin(shootsTable);
+    assert.equal(calendarBody.children.length, 0);
+    assert.equal(calendarBody.classes.has('section-loading'), false);
+    assert.equal(shootsTable.children.length, 1);
+    assert.equal(shootsTable.attrs.get('aria-busy'), 'true');
+
+    loader.end(first);
+    assert.equal(shootsTable.children.length, 1);
+
+    loader.end(second);
+    assert.equal(shootsTable.children.length, 0);
+    assert.equal(shootsTable.classes.has('section-loading'), false);
+    assert.equal(shootsTable.attrs.has('aria-busy'), false);
+
+    // Instant local tab clears an active loader and invalidates its token
+    const third = loader.begin(calendarBody);
+    loader.clear();
+    assert.equal(calendarBody.children.length, 0);
+    loader.end(third);
+    assert.equal(calendarBody.children.length, 0);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
 });

@@ -1011,22 +1011,24 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 .app-loader-badge svg { width: 24px; height: 24px; }
 @keyframes badge-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 
-/* ---------- tab loader ----------
-   Matches the boot splash mark while switching between async tabs, sitting
-   below the sticky header (z-index 40) and bottom dock (z-index 50) so
-   navigation stays visible and responsive during loads. */
-.tab-loader {
-  position: fixed; inset: 0; z-index: 35;
-  display: grid; place-content: center; justify-items: center;
-  padding: 56px 0 calc(84px + env(safe-area-inset-bottom, 0px));
+/* ---------- section loader ----------
+   Mirrors the boot splash mark strictly inside the section whose data is
+   loading — never full-page — leaving header, toolbars, filters and dock
+   visible and interactive. */
+.section-loading { position: relative; min-height: 240px; }
+.section-loader {
+  position: absolute; inset: 0; z-index: 10;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding-top: clamp(44px, 12vh, 120px);
   background: var(--bg); color: var(--text);
-  opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity .2s ease, visibility .2s ease;
+  border-radius: var(--radius-sm);
+  pointer-events: auto;
 }
-@media (min-width: 769px) { .tab-loader { padding-bottom: 0; } }
-.tab-loader.is-active { opacity: 1; visibility: visible; pointer-events: auto; }
-.tab-loader:not(.is-active) .app-loader-ring .ring-arc,
-.tab-loader:not(.is-active) .app-loader-badge { animation: none; }
+.card .section-loader { background: var(--surface); }
+.section-loader .app-loader-mark { position: sticky; top: clamp(120px, 34vh, 240px); width: 58px; height: 58px; }
+.section-loader .app-loader-ring { width: 58px; height: 58px; }
+.section-loader .app-loader-badge { width: 34px; height: 34px; border-radius: 11px; }
+.section-loader .app-loader-badge svg { width: 18px; height: 18px; }
 
 /* ---------- reduced motion ----------
    One switch for visitors who asked the OS for less movement: everything still
