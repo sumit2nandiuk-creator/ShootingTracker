@@ -41,6 +41,15 @@ function attentionWindow(today) {
   };
 }
 
+/** Excludes future months relative to the viewer's local day (or CURRENT_DATE). */
+function throughCurrentMonth(today) {
+  if (!today) return `b.shoot_date < (date_trunc('month', CURRENT_DATE) + interval '1 month')::date`;
+  return {
+    sql: `b.shoot_date < (date_trunc('month', ?::date) + interval '1 month')::date`,
+    params: [today]
+  };
+}
+
 /**
  * Read-only aggregate queries behind the dashboard.
  *
@@ -73,8 +82,8 @@ class AnalyticsRepository {
     return result.rows[0];
   }
 
-  async monthlyTotals(filter) {
-    const { where, params } = filter.toSql();
+  async monthlyTotals(filter, today) {
+    const { where, params } = filter.toSql({ extraConditions: [throughCurrentMonth(today)] });
     const result = await this.database.query(
       `${BASE_CTE}
       SELECT to_char(shoot_date, 'YYYY-MM') AS ym,

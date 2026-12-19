@@ -24,7 +24,7 @@ class DashboardService {
     const today = validDateKey(query.today);
     const [kpi, monthly, byCoordinator, byType, byStatus, upcoming, attention] = await Promise.all([
       this.analyticsRepository.kpis(filter),
-      this.analyticsRepository.monthlyTotals(filter),
+      this.analyticsRepository.monthlyTotals(filter, today),
       this.analyticsRepository.totalsByCoordinator(filter),
       this.analyticsRepository.totalsByType(filter),
       this.analyticsRepository.countsByStatus(filter),
