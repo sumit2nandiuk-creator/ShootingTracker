@@ -85,15 +85,32 @@ class AnalyticsRepository {
   async monthlyTotals(filter, today) {
     const { where, params } = filter.toSql({ extraConditions: [throughCurrentMonth(today)] });
     const result = await this.database.query(
-      `${BASE_CTE}
-      SELECT to_char(shoot_date, 'YYYY-MM') AS ym,
+      `${BASE_CTE},
+      filtered AS (
+        SELECT b.* FROM base b ${where}
+      ),
+      paid_day_counts AS (
+        SELECT to_char(f.shoot_date, 'YYYY-MM') AS ym,
+               COUNT(DISTINCT gs.work_date::date)::int AS paid_days
+        FROM filtered f
+        CROSS JOIN LATERAL generate_series(
+          f.shoot_date::timestamp,
+          GREATEST(f.shoot_date, COALESCE(f.end_date, f.shoot_date))::timestamp,
+          interval '1 day'
+        ) AS gs(work_date)
+        WHERE f.payment_status = 'paid'
+        GROUP BY 1
+      )
+      SELECT to_char(f.shoot_date, 'YYYY-MM') AS ym,
              COUNT(*)::int AS shoots,
-             COUNT(*) FILTER (WHERE payment_status = 'paid')::int AS paid_shoots,
-             COALESCE(SUM(fee),0)::numeric AS fee,
-             COALESCE(SUM(paid_amount),0)::numeric AS paid,
-             COALESCE(SUM(paid_amount) FILTER (WHERE payment_status = 'paid'),0)::numeric AS paid_shoots_total
-      FROM base b ${where}
-      GROUP BY 1 ORDER BY 1 DESC LIMIT 36`,
+             COUNT(*) FILTER (WHERE f.payment_status = 'paid')::int AS paid_shoots,
+             COALESCE(d.paid_days, 0)::int AS paid_days,
+             COALESCE(SUM(f.fee),0)::numeric AS fee,
+             COALESCE(SUM(f.paid_amount),0)::numeric AS paid,
+             COALESCE(SUM(f.paid_amount) FILTER (WHERE f.payment_status = 'paid'),0)::numeric AS paid_shoots_total
+      FROM filtered f
+      LEFT JOIN paid_day_counts d ON d.ym = to_char(f.shoot_date, 'YYYY-MM')
+      GROUP BY 1, d.paid_days ORDER BY 1 DESC LIMIT 36`,
       params
     );
     return result.rows;

@@ -37,19 +37,25 @@ test('dashboard date windows retain a server-side fallback when no local day is 
   );
 });
 
-test('monthlyTotals excludes future months and aggregates paid shoots separately', async () => {
+test('monthlyTotals excludes future months and computes unique calendar days for paid shoots', async () => {
   const database = new RecordingDatabase();
   const repository = new AnalyticsRepository({ database });
   const filter = ShootFilter.fromQuery({ owner: '9' });
 
   await repository.monthlyTotals(filter, '2026-12-19');
+  assert.match(database.calls[0].text, /CROSS JOIN LATERAL generate_series\(/);
+  assert.match(database.calls[0].text, /COUNT\(DISTINCT gs\.work_date::date\)::int AS paid_days/);
   assert.match(
     database.calls[0].text,
-    /COUNT\(\*\) FILTER \(WHERE payment_status = 'paid'\)::int AS paid_shoots/
+    /COUNT\(\*\) FILTER \(WHERE f\.payment_status = 'paid'\)::int AS paid_shoots/
   );
   assert.match(
     database.calls[0].text,
-    /COALESCE\(SUM\(paid_amount\) FILTER \(WHERE payment_status = 'paid'\),0\)::numeric AS paid_shoots_total/
+    /COALESCE\(d\.paid_days, 0\)::int AS paid_days/
+  );
+  assert.match(
+    database.calls[0].text,
+    /COALESCE\(SUM\(f\.paid_amount\) FILTER \(WHERE f\.payment_status = 'paid'\),0\)::numeric AS paid_shoots_total/
   );
   assert.match(
     database.calls[0].text,

@@ -181,14 +181,15 @@ export class DashboardView {
     };
     wrap.innerHTML = lineChart(
       months.map((month) => {
+        const daysLabel = `${month.paidDays} ${month.paidDays === 1 ? 'day' : 'days'}`;
         const paidLabel = `${month.paidShoots} ${month.paidShoots === 1 ? 'paid shoot' : 'paid shoots'}`;
         return {
           label: label(month.ym),
           axis: label(month.ym),
           value: month.avg,
           max,
-          note: paidLabel,
-          detail: `${label(month.ym)} — ${formatMoney(month.avg)} avg (${paidLabel})`
+          note: daysLabel,
+          detail: `${label(month.ym)} — ${formatMoney(month.avg)}/day (${daysLabel}, ${paidLabel})`
         };
       }),
       chartWidth
@@ -440,21 +441,28 @@ export function visibleMonths(monthly, chartWidth, viewportWidth, currentMonth) 
 }
 
 /**
- * Average payment per fully paid shoot (`payment_status = 'paid'`) for each
- * visible month (rounded to whole rupees), sharing the exact same future-month
- * cutoff, 12-month cap and narrow-screen column fitting as `visibleMonths`.
+ * Average payment per unique calendar day worked across fully paid shoots
+ * (`payment_status = 'paid'`) for each visible month (rounded to whole rupees),
+ * sharing the exact same future-month cutoff, 12-month cap and narrow-screen
+ * column fitting as `visibleMonths`.
  *
- * @param {{ ym: string, paid_shoots?: number|string, paid_shoots_total?: number|string }[]} monthly
+ * @param {{ ym: string, paid_shoots?: number|string, paid_days?: number|string, paid_shoots_total?: number|string }[]} monthly
  * @param {number} chartWidth usable pixels inside the chart card (0 when hidden)
  * @param {number} viewportWidth `window.innerWidth` at render time
  * @param {string} [currentMonth] `YYYY-MM` cutoff so future months are omitted
- * @returns {{ ym: string, paidShoots: number, avg: number }[]}
+ * @returns {{ ym: string, paidShoots: number, paidDays: number, avg: number }[]}
  */
 export function averageMonths(monthly, chartWidth, viewportWidth, currentMonth) {
   return sliceVisibleMonths(monthly, chartWidth, viewportWidth, currentMonth, (row) => {
     const paidShoots = +row.paid_shoots || 0;
+    const paidDays = +row.paid_days || 0;
     const paidShootsTotal = +row.paid_shoots_total || 0;
-    return { ym: row.ym, paidShoots, avg: paidShoots > 0 ? Math.round(paidShootsTotal / paidShoots) : 0 };
+    return {
+      ym: row.ym,
+      paidShoots,
+      paidDays,
+      avg: paidDays > 0 ? Math.round(paidShootsTotal / paidDays) : 0
+    };
   });
 }
 
