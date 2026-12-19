@@ -89,6 +89,18 @@ function classifyCalendarClient(userAgent) {
 }
 
 /**
+ * Return true when a shoot originally came from an inbound iCloud / Google
+ * `.ics` calendar import rather than being created inside Income Tracker.
+ */
+function isCalendarImportedShoot(shoot) {
+  const extra = shoot && shoot.extra;
+  if (extra && typeof extra === 'object' && (extra.ical_source === 'calendar_url' || extra.ical_uid)) {
+    return true;
+  }
+  return typeof (shoot && shoot.dedupe_hash) === 'string' && shoot.dedupe_hash.startsWith('ical:');
+}
+
+/**
  * Build a live RFC 5545 iCalendar (.ics) subscription feed from an account's
  * current rows.
  *
@@ -99,12 +111,16 @@ function classifyCalendarClient(userAgent) {
  * edits update in place across Apple Calendar, Google Calendar, and Outlook.
  *
  * @param {object[]} rows shoots from {@link ShootRepository.findAllByOwner}
- * @param {{ calName?: string, includePrivate?: boolean, now?: Date }} [options]
+ * @param {{ calName?: string, includePrivate?: boolean, excludeImported?: boolean, now?: Date }} [options]
  * @returns {string} RFC 5545 ICS text with CRLF endings and 75-octet folding
  */
-function buildCalendarFeedIcs(rows = [], { calName = 'Income Tracker Schedule', includePrivate = false, now = new Date() } = {}) {
+function buildCalendarFeedIcs(
+  rows = [],
+  { calName = 'Income Tracker Schedule', includePrivate = false, excludeImported = false, now = new Date() } = {}
+) {
   const sorted = [...rows]
     .filter((row) => datePart(row && row.shoot_date))
+    .filter((row) => !(excludeImported && isCalendarImportedShoot(row)))
     .sort((a, b) => {
       const da = datePart(a.shoot_date);
       const db = datePart(b.shoot_date);
@@ -326,5 +342,6 @@ module.exports = {
   isValidFeedToken,
   computeFeedEtag,
   classifyCalendarClient,
+  isCalendarImportedShoot,
   buildCalendarFeedIcs
 };

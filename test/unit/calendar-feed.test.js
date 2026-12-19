@@ -7,6 +7,7 @@ const {
   classifyCalendarClient,
   computeFeedEtag,
   generateFeedToken,
+  isCalendarImportedShoot,
   isValidFeedToken
 } = require('../../server/domain/ics-feed');
 const { CalendarFeedService } = require('../../server/services/calendar-feed-service');
@@ -31,13 +32,14 @@ function makeFakeFeedRepo() {
       }
       return null;
     },
-    async upsertForOwner(ownerId, { token, includePrivate }) {
+    async upsertForOwner(ownerId, { token, includePrivate, excludeImported = true }) {
       const now = new Date().toISOString();
       const prev = byOwner.get(Number(ownerId));
       const row = {
         owner_id: Number(ownerId),
         token,
         include_private: Boolean(includePrivate),
+        exclude_imported: Boolean(excludeImported),
         last_polled_at: null,
         last_polled_agent: null,
         poll_count: 0,
@@ -47,10 +49,15 @@ function makeFakeFeedRepo() {
       byOwner.set(Number(ownerId), row);
       return row;
     },
-    async updatePreferences(ownerId, { includePrivate }) {
+    async updatePreferences(ownerId, patch = {}) {
       const prev = byOwner.get(Number(ownerId));
       if (!prev) return null;
-      const row = { ...prev, include_private: Boolean(includePrivate), updated_at: new Date().toISOString() };
+      const row = {
+        ...prev,
+        include_private: typeof patch.includePrivate === 'boolean' ? patch.includePrivate : prev.include_private,
+        exclude_imported: typeof patch.excludeImported === 'boolean' ? patch.excludeImported : prev.exclude_imported,
+        updated_at: new Date().toISOString()
+      };
       byOwner.set(Number(ownerId), row);
       return row;
     },
@@ -165,6 +172,14 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
       payment_status: 'unpaid',
       status: 'planned',
       updated_at: '2026-12-19T08:00:00Z'
+    },
+    {
+      id: 8,
+      title: 'From iPhone Shoots Calendar',
+      shoot_date: '2026-12-23',
+      status: 'planned',
+      extra: { ical_source: 'calendar_url', ical_uid: 'apple-8@icloud.com' },
+      updated_at: '2026-12-19T09:00:00Z'
     }
   ];
   let ensureCalls = 0;
@@ -187,10 +202,11 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   await assert.rejects(() => service.updateSettings(scope, { includePrivate: true }), NotFoundError);
   await assert.rejects(() => service.updateSettings(scope, { includePrivate: 'yes' }), ValidationError);
 
-  // enable (default private)
+  // enable (default private + hide imported events)
   const enabled = await service.enableOrReset(scope);
   assert.equal(enabled.enabled, true);
   assert.equal(enabled.includePrivate, false);
+  assert.equal(enabled.excludeImported, true);
   assert.equal(enabled.feedPath, `/api/calendar/${enabled.token}.ics`);
 
   const renderedPrivate = await service.renderFeedByToken(enabled.token, {
@@ -198,6 +214,7 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   });
   assert.ok(renderedPrivate);
   assert.equal(unfold(renderedPrivate.ics).includes('Fee:'), false);
+  assert.equal(unfold(renderedPrivate.ics).includes('From iPhone Shoots Calendar'), false);
   assert.equal(renderedPrivate.etag, computeFeedEtag(renderedPrivate.ics));
 
   const polledOnce = await service.getStatus(scope);
@@ -219,10 +236,19 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   assert.equal(polledTwice.lastPolledAgent, 'Google Calendar');
   assert.equal(polledTwice.pollCount, 2);
 
-  // reset rotates token, revokes old link immediately, and clears poll telemetry
+  // include imported events without rotating URL or losing poll telemetry
+  const withImported = await service.updateSettings(scope, { excludeImported: false });
+  assert.equal(withImported.token, enabled.token);
+  assert.equal(withImported.excludeImported, false);
+  assert.equal(withImported.pollCount, 2);
+  const renderedWithImported = await service.renderFeedByToken(enabled.token);
+  assert.ok(unfold(renderedWithImported.ics).includes('From iPhone Shoots Calendar'));
+
+  // reset rotates token, revokes old link immediately, preserves preferences, clears poll telemetry
   const rotated = await service.enableOrReset(scope);
   assert.notEqual(rotated.token, enabled.token);
   assert.equal(rotated.includePrivate, true);
+  assert.equal(rotated.excludeImported, false);
   assert.equal(rotated.lastPolledAt, null);
   assert.equal(rotated.pollCount, 0);
   assert.equal(await service.renderFeedByToken(enabled.token), null);
@@ -249,35 +275,47 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   assert.ok(ensureCalls >= 6);
 });
 
-test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, and calendar_imports for auto-migration', async () => {
+test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, calendar_imports, and exclude_imported for auto-migration', async () => {
   const mk = (row) =>
     new SchemaInitializer({
       database: { query: async () => ({ rows: [row] }) }
     });
-  assert.deepEqual(await mk({ has_users: false, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false }).inspect(), {
-    needed: true,
-    reason: 'fresh'
-  });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false }).inspect(), {
-    needed: true,
-    reason: 'pre-per-user'
-  });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: false, has_feed_sync: 0, has_imports: false }).inspect(), {
-    needed: true,
-    reason: 'missing-calendar-feeds'
-  });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 0, has_imports: false }).inspect(), {
-    needed: true,
-    reason: 'missing-calendar-feed-sync'
-  });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: false }).inspect(), {
-    needed: true,
-    reason: 'missing-calendar-imports'
-  });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true }).inspect(), {
-    needed: false,
-    reason: 'current'
-  });
+  assert.deepEqual(
+    await mk({ has_users: false, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    { needed: true, reason: 'fresh' }
+  );
+  assert.deepEqual(
+    await mk({ has_users: true, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    { needed: true, reason: 'pre-per-user' }
+  );
+  assert.deepEqual(
+    await mk({ has_users: true, has_owner: 1, has_feeds: false, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    { needed: true, reason: 'missing-calendar-feeds' }
+  );
+  assert.deepEqual(
+    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    { needed: true, reason: 'missing-calendar-feed-sync' }
+  );
+  assert.deepEqual(
+    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    { needed: true, reason: 'missing-calendar-imports' }
+  );
+  assert.deepEqual(
+    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 0 }).inspect(),
+    { needed: true, reason: 'missing-calendar-feed-exclude-imported' }
+  );
+  assert.deepEqual(
+    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 1 }).inspect(),
+    { needed: false, reason: 'current' }
+  );
+});
+
+test('isCalendarImportedShoot identifies imported calendar events only', () => {
+  assert.equal(isCalendarImportedShoot({ extra: { ical_source: 'calendar_url' } }), true);
+  assert.equal(isCalendarImportedShoot({ extra: { ical_uid: 'abc@icloud.com' } }), true);
+  assert.equal(isCalendarImportedShoot({ dedupe_hash: 'ical:123456' }), true);
+  assert.equal(isCalendarImportedShoot({ extra: {}, dedupe_hash: 'abc123' }), false);
+  assert.equal(isCalendarImportedShoot({ title: 'Manual Shoot' }), false);
 });
 
 test('classifyCalendarClient maps raw User-Agent headers to short privacy-safe labels', () => {

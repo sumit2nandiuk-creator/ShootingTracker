@@ -30,6 +30,7 @@ export class ProfileView {
     $('#btn-cal-feed-copy')?.addEventListener('click', () => this.copyCalendarFeedUrl());
     $('#btn-cal-feed-refresh')?.addEventListener('click', () => this.loadCalendarFeed({ notify: true }));
     $('#cal-feed-exclude-on')?.addEventListener('change', (event) => this.toggleExcludePrivate(event.target.checked));
+    $('#cal-feed-exclude-imported-on')?.addEventListener('change', (event) => this.toggleExcludeImported(event.target.checked));
     $('#btn-cal-feed-reset')?.addEventListener('click', () => this.resetCalendarFeed());
     $('#btn-cal-feed-revoke')?.addEventListener('click', () => this.revokeCalendarFeed());
   }
@@ -203,6 +204,8 @@ export class ProfileView {
     if (webcalLink) webcalLink.setAttribute('href', webcalUrl);
     const excludeToggle = $('#cal-feed-exclude-on');
     if (excludeToggle) excludeToggle.checked = !feed.includePrivate;
+    const excludeImportedToggle = $('#cal-feed-exclude-imported-on');
+    if (excludeImportedToggle) excludeImportedToggle.checked = feed.excludeImported !== false;
 
     const summary = ProfileView.formatSyncSummary(feed);
     const dot = $('#cal-feed-sync-dot');
@@ -220,9 +223,15 @@ export class ProfileView {
   async enableCalendarFeed() {
     if (this.feedBusy) return;
     const excludeChecked = Boolean($('#cal-feed-exclude-off')?.checked);
+    const excludeImportedChecked = $('#cal-feed-exclude-imported-off')
+      ? Boolean($('#cal-feed-exclude-imported-off').checked)
+      : true;
     this.#setFeedBusy(true);
     try {
-      this.feed = await this.api.enableOrResetCalendarFeed({ includePrivate: !excludeChecked });
+      this.feed = await this.api.enableOrResetCalendarFeed({
+        includePrivate: !excludeChecked,
+        excludeImported: excludeImportedChecked
+      });
       this.renderCalendarFeed(this.feed);
       this.#notify('Live calendar link ready — tap Copy Link or Subscribe (iPhone).');
     } catch (error) {
@@ -247,6 +256,26 @@ export class ProfileView {
     } catch (error) {
       if (toggle) toggle.checked = !excludeChecked;
       this.#notifyError(`Could not update calendar privacy: ${error.message}`);
+    } finally {
+      this.#setFeedBusy(false);
+    }
+  }
+
+  async toggleExcludeImported(excludeImportedChecked) {
+    if (this.feedBusy || !this.feed?.enabled) return;
+    this.#setFeedBusy(true);
+    const toggle = $('#cal-feed-exclude-imported-on');
+    try {
+      this.feed = await this.api.updateCalendarFeed({ excludeImported: excludeImportedChecked });
+      this.renderCalendarFeed(this.feed);
+      this.#notify(
+        excludeImportedChecked
+          ? 'Imported iPhone Calendar events hidden from this feed (no duplicates).'
+          : 'Imported iPhone Calendar events included in this feed.'
+      );
+    } catch (error) {
+      if (toggle) toggle.checked = !excludeImportedChecked;
+      this.#notifyError(`Could not update calendar filter: ${error.message}`);
     } finally {
       this.#setFeedBusy(false);
     }
@@ -282,7 +311,8 @@ export class ProfileView {
     this.#setFeedBusy(true);
     try {
       this.feed = await this.api.enableOrResetCalendarFeed({
-        includePrivate: Boolean(this.feed.includePrivate)
+        includePrivate: Boolean(this.feed.includePrivate),
+        excludeImported: this.feed.excludeImported !== false
       });
       this.renderCalendarFeed(this.feed);
       this.#notify('Link reset — subscribe again with the new link.');
@@ -314,7 +344,13 @@ export class ProfileView {
 
   #setFeedBusy(busy) {
     this.feedBusy = busy;
-    for (const id of ['btn-cal-feed-enable', 'btn-cal-feed-reset', 'btn-cal-feed-revoke', 'cal-feed-exclude-on']) {
+    for (const id of [
+      'btn-cal-feed-enable',
+      'btn-cal-feed-reset',
+      'btn-cal-feed-revoke',
+      'cal-feed-exclude-on',
+      'cal-feed-exclude-imported-on'
+    ]) {
       const el = $(`#${id}`);
       if (el) el.disabled = busy;
     }

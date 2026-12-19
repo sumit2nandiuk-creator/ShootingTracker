@@ -43,9 +43,9 @@ class CalendarFeedService {
    * any previously shared link immediately.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ includePrivate?: boolean }} [options]
+   * @param {{ includePrivate?: boolean, excludeImported?: boolean }} [options]
    */
-  async enableOrReset(scope, { includePrivate } = {}) {
+  async enableOrReset(scope, { includePrivate, excludeImported } = {}) {
     await this.schemaInitializer.ensureApplied();
     const existing = await this.calendarFeedRepository.findByOwnerId(scope.targetId);
     const keepPrivate =
@@ -54,28 +54,46 @@ class CalendarFeedService {
         : existing
           ? Boolean(existing.include_private)
           : false;
+    const hideImported =
+      typeof excludeImported === 'boolean'
+        ? excludeImported
+        : existing
+          ? Boolean(existing.exclude_imported)
+          : true;
     const token = generateFeedToken();
     const saved = await this.calendarFeedRepository.upsertForOwner(scope.targetId, {
       token,
-      includePrivate: keepPrivate
+      includePrivate: keepPrivate,
+      excludeImported: hideImported
     });
     return presentStatus(saved);
   }
 
   /**
-   * Update privacy preference without rotating the subscribed link.
+   * Update privacy/filtering preferences without rotating the subscribed link.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ includePrivate?: unknown }} input
+   * @param {{ includePrivate?: unknown, excludeImported?: unknown }} input
    */
   async updateSettings(scope, input = {}) {
-    if (typeof input.includePrivate !== 'boolean') {
-      throw new ValidationError('includePrivate must be a boolean');
+    const patch = {};
+    if (input.includePrivate !== undefined) {
+      if (typeof input.includePrivate !== 'boolean') {
+        throw new ValidationError('includePrivate must be a boolean');
+      }
+      patch.includePrivate = input.includePrivate;
+    }
+    if (input.excludeImported !== undefined) {
+      if (typeof input.excludeImported !== 'boolean') {
+        throw new ValidationError('excludeImported must be a boolean');
+      }
+      patch.excludeImported = input.excludeImported;
+    }
+    if (!Object.keys(patch).length) {
+      throw new ValidationError('Provide includePrivate or excludeImported');
     }
     await this.schemaInitializer.ensureApplied();
-    const updated = await this.calendarFeedRepository.updatePreferences(scope.targetId, {
-      includePrivate: input.includePrivate
-    });
+    const updated = await this.calendarFeedRepository.updatePreferences(scope.targetId, patch);
     if (!updated) throw new NotFoundError('Calendar sync link is not enabled yet');
     return presentStatus(updated);
   }
@@ -107,6 +125,7 @@ class CalendarFeedService {
     const ics = buildCalendarFeedIcs(shoots, {
       calName,
       includePrivate: Boolean(feed.include_private),
+      excludeImported: Boolean(feed.exclude_imported),
       now
     });
 
@@ -135,6 +154,7 @@ function presentStatus(row) {
       token: null,
       feedPath: null,
       includePrivate: false,
+      excludeImported: true,
       lastPolledAt: null,
       lastPolledAgent: null,
       pollCount: 0,
@@ -146,6 +166,7 @@ function presentStatus(row) {
     token: row.token,
     feedPath: `${FEED_PATH_PREFIX}${row.token}.ics`,
     includePrivate: Boolean(row.include_private),
+    excludeImported: row.exclude_imported !== undefined ? Boolean(row.exclude_imported) : true,
     lastPolledAt: row.last_polled_at || null,
     lastPolledAgent: row.last_polled_agent || null,
     pollCount: Number(row.poll_count) || 0,

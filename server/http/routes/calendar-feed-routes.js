@@ -69,7 +69,8 @@ function createCalendarFeedRouter({ calendarFeedService }) {
     asyncHandler(async (req, res) => {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const includePrivate = typeof body.includePrivate === 'boolean' ? body.includePrivate : undefined;
-      res.json(await calendarFeedService.enableOrReset(req.scope, { includePrivate }));
+      const excludeImported = typeof body.excludeImported === 'boolean' ? body.excludeImported : undefined;
+      res.json(await calendarFeedService.enableOrReset(req.scope, { includePrivate, excludeImported }));
     })
   );
 
@@ -78,7 +79,10 @@ function createCalendarFeedRouter({ calendarFeedService }) {
     noStore,
     asyncHandler(async (req, res) => {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      res.json(await calendarFeedService.updateSettings(req.scope, { includePrivate: body.includePrivate }));
+      const input = {};
+      if (body.includePrivate !== undefined) input.includePrivate = body.includePrivate;
+      if (body.excludeImported !== undefined) input.excludeImported = body.excludeImported;
+      res.json(await calendarFeedService.updateSettings(req.scope, input));
     })
   );
 
