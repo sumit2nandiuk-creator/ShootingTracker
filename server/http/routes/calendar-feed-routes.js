@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { asyncHandler } = require('../async-handler');
+const { asyncHandler } = require('../../core/async-handler');
 const { noStore } = require('../middleware/security-headers');
 
 /**
