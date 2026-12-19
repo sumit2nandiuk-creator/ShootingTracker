@@ -88,8 +88,10 @@ class AnalyticsRepository {
       `${BASE_CTE}
       SELECT to_char(shoot_date, 'YYYY-MM') AS ym,
              COUNT(*)::int AS shoots,
+             COUNT(*) FILTER (WHERE payment_status = 'paid')::int AS paid_shoots,
              COALESCE(SUM(fee),0)::numeric AS fee,
-             COALESCE(SUM(paid_amount),0)::numeric AS paid
+             COALESCE(SUM(paid_amount),0)::numeric AS paid,
+             COALESCE(SUM(paid_amount) FILTER (WHERE payment_status = 'paid'),0)::numeric AS paid_shoots_total
       FROM base b ${where}
       GROUP BY 1 ORDER BY 1 DESC LIMIT 36`,
       params

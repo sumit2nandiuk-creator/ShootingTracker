@@ -37,12 +37,20 @@ test('dashboard date windows retain a server-side fallback when no local day is 
   );
 });
 
-test('monthlyTotals excludes future months using the viewer-local day', async () => {
+test('monthlyTotals excludes future months and aggregates paid shoots separately', async () => {
   const database = new RecordingDatabase();
   const repository = new AnalyticsRepository({ database });
   const filter = ShootFilter.fromQuery({ owner: '9' });
 
   await repository.monthlyTotals(filter, '2026-12-19');
+  assert.match(
+    database.calls[0].text,
+    /COUNT\(\*\) FILTER \(WHERE payment_status = 'paid'\)::int AS paid_shoots/
+  );
+  assert.match(
+    database.calls[0].text,
+    /COALESCE\(SUM\(paid_amount\) FILTER \(WHERE payment_status = 'paid'\),0\)::numeric AS paid_shoots_total/
+  );
   assert.match(
     database.calls[0].text,
     /b\.shoot_date < \(date_trunc\('month', \$2::date\) \+ interval '1 month'\)::date/
