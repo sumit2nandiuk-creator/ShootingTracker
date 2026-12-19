@@ -1615,8 +1615,10 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   const text = Buffer.from(bytes).toString('latin1');
   assert.match(text, /^%PDF-1\.4\n/);
   assert.match(text, /%%EOF\n$/);
-  assert.match(text, /Account: Sushmita Nandi/);
-  assert.match(text, /Yearly Schedule/);
+  assert.match(text, /\(Sushmita Nandi\) Tj/);
+  assert.match(text, /INCOME TRACKER/);
+  assert.doesNotMatch(text, /Yearly Schedule/);
+  assert.doesNotMatch(text, /Account: Sushmita Nandi/);
   assert.match(text, /NOVEMBER 2026/);
   assert.match(text, /DECEMBER 2026/);
   assert.match(text, /Filtered by: Coordinator: Simanta da/);
@@ -1626,7 +1628,7 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   assert.doesNotMatch(text, /NaN/);
   assertValidXref(text);
 
-  // Schedule-only mode excludes all payment and coordinator details while keeping account holder
+  // Schedule-only mode uses a distinct event-card itinerary layout with zero money/coordinator data
   const cleanBytes = buildSchedulePdf(rows.slice(0, 3), {
     range: resolveScheduleRange('month', { today: '2026-12-17', selectedMonth: '2026-11', excludePrivate: true }),
     today: '2026-12-17',
@@ -1634,15 +1636,120 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
     excludePrivate: true
   });
   const cleanText = Buffer.from(cleanBytes).toString('latin1');
-  assert.match(cleanText, /Account: Sushmita Nandi/);
-  assert.match(cleanText, /Monthly Schedule/);
-  assert.match(cleanText, /COMPLETED/);
-  assert.match(cleanText, /PLANNED/);
-  assert.doesNotMatch(cleanText, /COORDINATOR/);
-  assert.doesNotMatch(cleanText, /Simanta da/);
-  assert.doesNotMatch(cleanText, /Riju da/);
+  assert.match(cleanText, /\(Sushmita Nandi\) Tj/);
+  assert.match(cleanText, /\(SCHEDULE\) Tj/);
+  assert.match(cleanText, /3 Events/);
+  assert.match(cleanText, /3 Completed/);
+  assert.match(cleanText, /0 Planned/);
+  assert.match(cleanText, /100% done/);
+  assert.match(cleanText, /End of schedule/);
+  assert.doesNotMatch(cleanText, /Income Tracker|INCOME TRACKER/);
+  assert.doesNotMatch(cleanText, /Monthly Schedule|Weekly Schedule|Yearly Schedule/);
+  assert.doesNotMatch(cleanText, /ENTRY & DETAILS|COORDINATOR|TOTAL SCHEDULE/);
+  assert.doesNotMatch(cleanText, /Simanta da|Riju da/);
   assert.doesNotMatch(cleanText, /Rs\./);
   assert.doesNotMatch(cleanText, /\(PAID\)|\(PARTIAL\)|\(UNPAID\)/);
   assert.doesNotMatch(cleanText, /TOTAL FEE|BALANCE DUE|RECEIVED/);
+  assert.doesNotMatch(cleanText, /NaN/);
   assertValidXref(cleanText);
+
+  // Single-entry, empty, and multi-page editorial schedule PDFs stay valid with exact xref tables
+  const singleText = Buffer.from(
+    buildSchedulePdf(rows.slice(0, 1), {
+      range: resolveScheduleRange('week', { today: '2026-11-01', excludePrivate: true }),
+      today: '2026-11-01',
+      accountHolder: 'Sushmita Nandi',
+      excludePrivate: true
+    })
+  ).toString('latin1');
+  assert.match(singleText, /1 Event/);
+  assert.match(singleText, /1 event/);
+  assert.doesNotMatch(singleText, /NaN/);
+  assertValidXref(singleText);
+
+  const emptyText = Buffer.from(
+    buildSchedulePdf([], {
+      range: resolveScheduleRange('month', { today: '2026-12-17', excludePrivate: true }),
+      today: '2026-12-17',
+      accountHolder: 'Sushmita Nandi',
+      excludePrivate: true
+    })
+  ).toString('latin1');
+  assert.match(emptyText, /No events scheduled in this period\./);
+  assertValidXref(emptyText);
+
+  const multiCleanText = Buffer.from(
+    buildSchedulePdf(rows.slice(0, 26), {
+      range: resolveScheduleRange('year', { today: '2026-12-17', selectedYear: '2026', excludePrivate: true }),
+      today: '2026-12-17',
+      accountHolder: 'Sushmita Nandi',
+      excludePrivate: true
+    })
+  ).toString('latin1');
+  assert.match(multiCleanText, /Page 1 of 2/);
+  assert.match(multiCleanText, /Page 2 of 2/);
+  assert.doesNotMatch(multiCleanText, /Rs\.|COORDINATOR|Income Tracker|NaN/);
+  assertValidXref(multiCleanText);
+});
+
+test('downloadBytes avoids same-tab navigation on non-Safari browsers and keeps blob URL alive', async () => {
+  const { downloadBytes } = await load('domain/schedule-pdf.js');
+  const origDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const origNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const origURL = Object.getOwnPropertyDescriptor(globalThis, 'URL');
+  const origSetTimeout = globalThis.setTimeout;
+
+  const timers = [];
+  const revoked = [];
+  const created = [];
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement() {
+        const el = { style: {}, clicked: false, removed: false, click() { this.clicked = true; }, remove() { this.removed = true; } };
+        created.push(el);
+        return el;
+      },
+      body: { appendChild() {} }
+    }
+  });
+  Object.defineProperty(globalThis, 'URL', {
+    configurable: true,
+    value: {
+      createObjectURL: () => 'blob:mock-pdf',
+      revokeObjectURL: (u) => revoked.push(u)
+    }
+  });
+  globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/130.0.0.0 Mobile Safari/537.36' }
+    });
+    downloadBytes('test.pdf', new Uint8Array([37, 80, 68, 70]));
+    assert.equal(created[0].target, '_blank');
+    assert.equal(created[0].rel, 'noopener');
+    assert.equal(created[0].style.position, 'fixed');
+    assert.equal(created[0].clicked, true);
+    assert.ok(timers.some((t) => t.ms === 60000));
+    assert.equal(revoked.length, 0);
+
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' }
+    });
+    downloadBytes('safari.pdf', new Uint8Array([37, 80, 68, 70]));
+    assert.equal(created[1].target, undefined);
+    assert.equal(created[1].rel, 'noopener');
+    assert.equal(created[1].clicked, true);
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    if (origDocument) Object.defineProperty(globalThis, 'document', origDocument);
+    else delete globalThis.document;
+    if (origNavigator) Object.defineProperty(globalThis, 'navigator', origNavigator);
+    else delete globalThis.navigator;
+    if (origURL) Object.defineProperty(globalThis, 'URL', origURL);
+    else delete globalThis.URL;
+  }
 });

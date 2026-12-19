@@ -208,7 +208,7 @@ code { background: var(--surface-2); border: 1px solid var(--line); padding: 1px
 /* on phones the floating action button is the way to add a shoot */
 @media (max-width: 767px) { #btn-new-shoot { display: none; } }
 
-input, select, textarea {
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   background: var(--surface); border: 1px solid var(--line-2); color: var(--text);
   padding: 10px 13px; border-radius: var(--radius-sm); font-size: 14px; font-family: inherit; width: 100%;
   appearance: none;
@@ -293,11 +293,27 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
 }
 .pdf-check {
-  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
-  font-size: 13px; color: var(--text); user-select: none;
+  display: inline-flex; align-items: center; gap: 9px; cursor: pointer;
+  min-height: 36px; font-size: 13px; color: var(--text); user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .pdf-check input[type="checkbox"] {
-  width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; margin: 0;
+  appearance: none; -webkit-appearance: none; position: relative; flex: none;
+  width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 5px;
+  border: 1.5px solid var(--line-2); background: var(--surface); cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+.pdf-check:hover input[type="checkbox"]:not(:checked) { border-color: var(--accent-line); }
+.pdf-check input[type="checkbox"]:checked {
+  background: var(--accent-fill); border-color: var(--accent-fill);
+}
+.pdf-check input[type="checkbox"]:checked::after {
+  content: ""; position: absolute; left: 5px; top: 1.5px;
+  width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.pdf-check input[type="checkbox"]:focus-visible {
+  outline: none; border-color: var(--accent); box-shadow: var(--focus-ring);
 }
 .pdf-download-btn {
   display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px;
