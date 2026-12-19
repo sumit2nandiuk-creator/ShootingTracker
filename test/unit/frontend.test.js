@@ -23,6 +23,9 @@ test('money and dates are formatted for the Indian locale', async () => {
   assert.equal(formatMoneyShort(25000000), '₹2.5Cr');
   assert.equal(formatMoneyShort(250000), '₹2.5L');
   assert.equal(formatMoneyShort(45000), '₹45k');
+  assert.equal(formatMoneyShort(3500, { thousandDecimal: true }), '₹3.5k');
+  assert.equal(formatMoneyShort(2000, { thousandDecimal: true }), '₹2k');
+  assert.equal(formatMoneyShort(3333, { thousandDecimal: true }), '₹3.3k');
   assert.equal(formatMoneyShort(800), '₹800');
 
   assert.equal(formatDate('2026-04-02'), '2 Apr 2026');
@@ -391,15 +394,17 @@ test('lineChart renders SVG paths, centered single points, zero baselines and es
 
   const multi = lineChart([
     { label: 'Oct 26', axis: 'Oct 26', value: 0, max: 5000, note: '0 paid shoots', detail: 'Oct 26 — ₹0 avg (0 paid shoots)' },
-    { label: 'Nov 26', axis: 'Nov 26', value: 3333, max: 5000, note: '3 paid shoots', detail: 'Nov 26 — ₹3,333 avg (3 paid shoots)' },
-    { label: 'Dec 26', axis: 'Dec 26', value: 5000, max: 5000, note: '1 paid shoot', detail: 'Dec 26 — ₹5,000 avg (1 paid shoot)' }
+    { label: 'Nov 26', axis: 'Nov 26', value: 3500, max: 5000, note: '3 paid shoots', detail: 'Nov 26 — ₹3,500 avg (3 paid shoots)' },
+    { label: 'Dec 26', axis: 'Dec 26', value: 2000, max: 5000, note: '1 paid shoot', detail: 'Dec 26 — ₹2,000 avg (1 paid shoot)' }
   ], 400);
   assert.match(multi, /<svg class="line-chart"/);
   assert.match(multi, /<path class="line-area"/);
   assert.match(multi, /<path class="line-path" d="M /);
   assert.equal((multi.match(/class="line-point"/g) || []).length, 3);
   assert.doesNotMatch(multi, /NaN/);
-  assert.match(multi, /data-lbl="Nov 26" data-val="3333" data-note="3 paid shoots"/);
+  assert.match(multi, /data-lbl="Nov 26" data-val="3500" data-note="3 paid shoots"/);
+  assert.match(multi, />₹3\.5k</);
+  assert.match(multi, />₹2k</);
 
   const single = lineChart([
     { label: 'Dec 26', axis: 'Dec 26', value: 2500, max: 2500, note: '1 paid shoot', detail: 'Dec 26 — <tag> & "quote"' }
