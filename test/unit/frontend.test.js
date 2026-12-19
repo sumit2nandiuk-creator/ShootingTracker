@@ -1525,6 +1525,11 @@ test('schedule PDF presets resolve exact date ranges and filenames', async () =>
   assert.equal(week.to, '2026-12-20');
   assert.equal(week.filename, 'Income-Tracker-Weekly-2026-12-14.pdf');
 
+  // Specific chosen week date resolves that week's Mon-Sun
+  const pickedWeek = resolveScheduleRange('week', { today: '2026-12-19', weekDate: '2026-11-04' });
+  assert.equal(pickedWeek.from, '2026-11-02');
+  assert.equal(pickedWeek.to, '2026-11-08');
+
   const nextWeek = resolveScheduleRange('next-week', { today: '2026-12-19' });
   assert.equal(nextWeek.from, '2026-12-21');
   assert.equal(nextWeek.to, '2026-12-27');
@@ -1533,13 +1538,25 @@ test('schedule PDF presets resolve exact date ranges and filenames', async () =>
   assert.equal(month.from, '2026-12-01');
   assert.equal(month.to, '2026-12-31');
 
-  const selectedMonth = resolveScheduleRange('month', { today: '2026-12-19', selectedMonth: '2026-02' });
+  const selectedMonth = resolveScheduleRange('month', { today: '2026-12-19', selectedMonth: '2026-02', excludePrivate: true });
   assert.equal(selectedMonth.from, '2026-02-01');
   assert.equal(selectedMonth.to, '2026-02-28');
+  assert.equal(selectedMonth.filename, 'Income-Tracker-Monthly-2026-02-Schedule.pdf');
 
-  const year = resolveScheduleRange('year', { today: '2026-12-19', selectedMonth: '2027-01' });
-  assert.equal(year.from, '2027-01-01');
-  assert.equal(year.to, '2027-12-31');
+  const year = resolveScheduleRange('year', { today: '2026-12-19', selectedYear: '2025' });
+  assert.equal(year.from, '2025-01-01');
+  assert.equal(year.to, '2025-12-31');
+
+  const customRange = resolveScheduleRange('range', {
+    today: '2026-12-19',
+    fromDate: '2026-10-05',
+    toDate: '2026-11-20'
+  });
+  assert.equal(customRange.from, '2026-10-05');
+  assert.equal(customRange.to, '2026-11-20');
+  assert.equal(customRange.filename, 'Income-Tracker-Range-2026-10-05-to-2026-11-20.pdf');
+  assert.throws(() => resolveScheduleRange('range', { today: '2026-12-19', fromDate: '', toDate: '2026-11-20' }));
+  assert.throws(() => resolveScheduleRange('range', { today: '2026-12-19', fromDate: '2026-12-01', toDate: '2026-11-01' }));
 
   const upcoming = resolveScheduleRange('upcoming', { today: '2026-12-19' });
   assert.equal(upcoming.from, '2026-12-19');
@@ -1554,6 +1571,17 @@ test('schedule PDF presets resolve exact date ranges and filenames', async () =>
 
 test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref offsets', async () => {
   const { buildSchedulePdf, resolveScheduleRange } = await load('domain/schedule-pdf.js');
+  const assertValidXref = (text) => {
+    const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)[1]);
+    const lines = text.slice(startxref).split('\n');
+    const count = Number(lines[1].split(' ')[1]);
+    assert.ok(count >= 7);
+    for (let i = 1; i < count; i += 1) {
+      const offset = Number(lines[2 + i].slice(0, 10));
+      assert.equal(text.slice(offset, offset + `${i} 0 obj`.length), `${i} 0 obj`, `bad xref offset for obj ${i}`);
+    }
+  };
+
   const rows = Array.from({ length: 34 }, (_, idx) => {
     const month = idx < 17 ? '11' : '12';
     const day = String((idx % 17) + 1).padStart(2, '0');
@@ -1575,10 +1603,11 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
     };
   });
 
-  const range = resolveScheduleRange('year', { today: '2026-12-17' });
+  const range = resolveScheduleRange('year', { today: '2026-12-17', selectedYear: '2026' });
   const bytes = buildSchedulePdf(rows, {
     range,
     today: '2026-12-17',
+    accountHolder: 'Sushmita Nandi',
     filterSummary: 'Coordinator: Simanta da'
   });
 
@@ -1586,7 +1615,8 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   const text = Buffer.from(bytes).toString('latin1');
   assert.match(text, /^%PDF-1\.4\n/);
   assert.match(text, /%%EOF\n$/);
-  assert.match(text, /YEARLY|Yearly Schedule/);
+  assert.match(text, /Account: Sushmita Nandi/);
+  assert.match(text, /Yearly Schedule/);
   assert.match(text, /NOVEMBER 2026/);
   assert.match(text, /DECEMBER 2026/);
   assert.match(text, /Filtered by: Coordinator: Simanta da/);
@@ -1594,15 +1624,25 @@ test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref of
   assert.match(text, /Page 1 of 2/);
   assert.match(text, /Page 2 of 2/);
   assert.doesNotMatch(text, /NaN/);
+  assertValidXref(text);
 
-  // Verify every object offset listed in xref points exactly to its `N 0 obj` header
-  const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)[1]);
-  const xrefSection = text.slice(startxref);
-  const lines = xrefSection.split('\n');
-  const count = Number(lines[1].split(' ')[1]);
-  assert.ok(count >= 9); // catalog + pages + 2 fonts + 2 pages * 2 objs + free entry
-  for (let i = 1; i < count; i += 1) {
-    const offset = Number(lines[2 + i].slice(0, 10));
-    assert.equal(text.slice(offset, offset + `${i} 0 obj`.length), `${i} 0 obj`, `bad xref offset for obj ${i}`);
-  }
+  // Schedule-only mode excludes all payment and coordinator details while keeping account holder
+  const cleanBytes = buildSchedulePdf(rows.slice(0, 3), {
+    range: resolveScheduleRange('month', { today: '2026-12-17', selectedMonth: '2026-11', excludePrivate: true }),
+    today: '2026-12-17',
+    accountHolder: 'Sushmita Nandi',
+    excludePrivate: true
+  });
+  const cleanText = Buffer.from(cleanBytes).toString('latin1');
+  assert.match(cleanText, /Account: Sushmita Nandi/);
+  assert.match(cleanText, /Monthly Schedule/);
+  assert.match(cleanText, /COMPLETED/);
+  assert.match(cleanText, /PLANNED/);
+  assert.doesNotMatch(cleanText, /COORDINATOR/);
+  assert.doesNotMatch(cleanText, /Simanta da/);
+  assert.doesNotMatch(cleanText, /Riju da/);
+  assert.doesNotMatch(cleanText, /Rs\./);
+  assert.doesNotMatch(cleanText, /\(PAID\)|\(PARTIAL\)|\(UNPAID\)/);
+  assert.doesNotMatch(cleanText, /TOTAL FEE|BALANCE DUE|RECEIVED/);
+  assertValidXref(cleanText);
 });

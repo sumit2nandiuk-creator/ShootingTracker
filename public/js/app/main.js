@@ -16,7 +16,7 @@ import { FilterCriteria } from './domain/filter-criteria.js';
 import { buildExportCsv, downloadText } from './domain/csv-export.js';
 import { buildExportIcs } from './domain/ics-export.js';
 import { buildSchedulePdf, downloadBytes, resolveScheduleRange } from './domain/schedule-pdf.js';
-import { dayKey, MONTH_SHORT } from './core/format.js';
+import { dayKey } from './core/format.js';
 import { Toaster } from './ui/toaster.js';
 import { TabLoader } from './ui/tab-loader.js';
 import { ConfirmDialog } from './ui/confirm-dialog.js';
@@ -53,6 +53,7 @@ class Application {
 
     this.toaster = new Toaster();
     this.tabLoader = new TabLoader();
+    this.pdfPeriod = 'month';
     this.confirmDialog = new ConfirmDialog();
     const confirm = (...args) => this.confirmDialog.ask(...args);
     this.theme = new ThemeController();
@@ -126,9 +127,7 @@ class Application {
     $$('.tab[data-view]').forEach((tab) => tab.addEventListener('click', () => this.setView(tab.dataset.view)));
     $('#btn-export').addEventListener('click', () => this.exportCsv());
     $('#btn-export-ics').addEventListener('click', () => this.exportIcs());
-    $$('.pdf-export-btn[data-pdf-period]').forEach((button) => {
-      button.addEventListener('click', () => this.exportSchedulePdf(button.dataset.pdfPeriod, button));
-    });
+    this.#mountPdfControls();
     $('#viewing-banner-back')?.addEventListener('click', () => this.#applyViewing(null));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !$('#confirm-modal').classList.contains('hidden')) return;
@@ -292,6 +291,7 @@ class Application {
     this.filterBar.populate(meta);
     this.shootForm.populate(meta);
     this.calendar.populate(meta);
+    this.#populatePdfPickers(meta);
   }
 
   /** Something was created, edited or deleted: reload reference data and the view. */
@@ -419,13 +419,105 @@ class Application {
     }
   }
 
-  /** Download a formatted A4 PDF schedule for the selected preset period. */
-  async exportSchedulePdf(period, button) {
+  #mountPdfControls() {
+    const typeButtons = $$('.pdf-type-btn[data-pdf-type]');
+    if (!typeButtons.length) return;
+    typeButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        this.pdfPeriod = button.dataset.pdfType;
+        typeButtons.forEach((item) => {
+          const active = item === button;
+          item.classList.toggle('active', active);
+          item.setAttribute('aria-pressed', String(active));
+        });
+        $$('[data-pdf-panel]').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.dataset.pdfPanel !== this.pdfPeriod);
+        });
+        this.#syncPdfLabels();
+      });
+    });
+
+    $$('[data-pdf-week]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const input = $('#pdf-week-date');
+        if (!input) return;
+        const base = new Date();
+        if (button.dataset.pdfWeek === 'next') base.setDate(base.getDate() + 7);
+        input.value = dayKey(base);
+        this.#syncPdfLabels();
+      });
+    });
+
+    ['#pdf-week-date', '#pdf-month', '#pdf-year', '#pdf-from', '#pdf-to', '#pdf-exclude-private'].forEach((selector) => {
+      $(selector)?.addEventListener('change', () => this.#syncPdfLabels());
+    });
+
+    const downloadBtn = $('#btn-pdf-download');
+    if (downloadBtn) {
+      downloadBtn.addEventListener('click', () => this.exportSchedulePdf(downloadBtn));
+    }
+  }
+
+  #populatePdfPickers(meta) {
+    const today = dayKey(new Date());
+    const [ty, tm] = today.split('-').map(Number);
+
+    const weekInput = $('#pdf-week-date');
+    if (weekInput && !weekInput.value) weekInput.value = today;
+
+    const monthInput = $('#pdf-month');
+    if (monthInput && !monthInput.value) monthInput.value = today.slice(0, 7);
+
+    const fromInput = $('#pdf-from');
+    const toInput = $('#pdf-to');
+    if (fromInput && !fromInput.value) fromInput.value = `${today.slice(0, 7)}-01`;
+    if (toInput && !toInput.value) {
+      const lastDay = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+      toInput.value = `${today.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`;
+    }
+
+    const yearSelect = $('#pdf-year');
+    if (yearSelect) {
+      const years = new Set(((meta && meta.months) || []).map((ym) => +String(ym).slice(0, 4)).filter(Boolean));
+      years.add(ty);
+      const minYear = Math.min(...years) - 1;
+      const maxYear = Math.max(...years) + 1;
+      const keep = yearSelect.value || String(ty);
+      yearSelect.innerHTML = '';
+      for (let year = minYear; year <= maxYear; year += 1) {
+        yearSelect.innerHTML += `<option value="${year}">${year}</option>`;
+      }
+      yearSelect.value = yearSelect.querySelector(`option[value="${keep}"]`) ? keep : String(ty);
+    }
+
+    this.#syncPdfLabels();
+  }
+
+  #accountHolderName() {
+    const { user, users = [], viewingAs } = this.store.get();
+    if (viewingAs) {
+      const target = users.find((entry) => String(entry.email).toLowerCase() === String(viewingAs).toLowerCase());
+      return (target && (target.name || target.email)) || viewingAs;
+    }
+    return (user && (user.name || user.email)) || '';
+  }
+
+  /** Download a formatted A4 PDF schedule matching the selected controls. */
+  async exportSchedulePdf(button) {
     if (button) button.disabled = true;
     try {
       const today = dayKey(new Date());
       const filters = this.store.get().filters || FilterCriteria.empty();
-      const range = resolveScheduleRange(period, { today, selectedMonth: filters.month });
+      const excludePrivate = Boolean($('#pdf-exclude-private')?.checked);
+      const range = resolveScheduleRange(this.pdfPeriod, {
+        today,
+        weekDate: $('#pdf-week-date')?.value || today,
+        selectedMonth: $('#pdf-month')?.value || filters.month || today.slice(0, 7),
+        selectedYear: $('#pdf-year')?.value || today.slice(0, 4),
+        fromDate: $('#pdf-from')?.value || '',
+        toDate: $('#pdf-to')?.value || '',
+        excludePrivate
+      });
 
       const params = new URLSearchParams();
       if (range.from) params.set('from', range.from);
@@ -440,8 +532,9 @@ class Application {
         return;
       }
 
-      const filterSummary = this.#buildPdfFilterSummary(filters);
-      const pdfBytes = buildSchedulePdf(rows, { range, today, filterSummary });
+      const filterSummary = this.#buildPdfFilterSummary(filters, { excludePrivate });
+      const accountHolder = this.#accountHolderName();
+      const pdfBytes = buildSchedulePdf(rows, { range, today, accountHolder, filterSummary, excludePrivate });
       downloadBytes(range.filename, pdfBytes, 'application/pdf');
       this.toaster.success(`Downloaded ${range.title} PDF (${rows.length} ${rows.length === 1 ? 'entry' : 'entries'})`);
     } catch (error) {
@@ -452,31 +545,37 @@ class Application {
   }
 
   #syncPdfLabels() {
-    const filters = this.store.get().filters || FilterCriteria.empty();
-    const today = dayKey(new Date());
-    const validMonth = /^\d{4}-\d{2}$/.test(filters.month) ? filters.month : today.slice(0, 7);
-    const [year, month] = validMonth.split('-').map(Number);
-
-    const monthNote = $('#pdf-sub-month');
-    if (monthNote && year && month) monthNote.textContent = `${MONTH_SHORT[month - 1]} ${year}`;
-    const yearNote = $('#pdf-sub-year');
-    if (yearNote && year) yearNote.textContent = String(year);
-
     const scopeNote = $('#pdf-scope-note');
-    if (scopeNote) {
-      const hasNonMonthFilter = ['coordinator', 'client', 'status', 'paymentStatus', 'type', 'q'].some((k) => filters[k]);
-      scopeNote.textContent = hasNonMonthFilter ? 'Filtered A4 report' : 'Formatted A4 report';
+    if (!scopeNote) return;
+    try {
+      const today = dayKey(new Date());
+      const range = resolveScheduleRange(this.pdfPeriod, {
+        today,
+        weekDate: $('#pdf-week-date')?.value || today,
+        selectedMonth: $('#pdf-month')?.value || today.slice(0, 7),
+        selectedYear: $('#pdf-year')?.value || today.slice(0, 4),
+        fromDate: $('#pdf-from')?.value || '',
+        toDate: $('#pdf-to')?.value || ''
+      });
+      const excludePrivate = Boolean($('#pdf-exclude-private')?.checked);
+      scopeNote.textContent = excludePrivate ? `${range.shortLabel} · Schedule only` : range.shortLabel;
+    } catch {
+      scopeNote.textContent = 'Choose valid date range';
     }
   }
 
-  #buildPdfFilterSummary(filters) {
+  #buildPdfFilterSummary(filters, { excludePrivate = false } = {}) {
     const parts = [];
     const pickLabel = (selector, fallback) =>
       $(selector)?.selectedOptions?.[0]?.textContent?.trim() || fallback;
-    if (filters.coordinator) parts.push(`Coordinator: ${pickLabel('#f-coordinator', filters.coordinator)}`);
+    if (!excludePrivate && filters.coordinator) {
+      parts.push(`Coordinator: ${pickLabel('#f-coordinator', filters.coordinator)}`);
+    }
     if (filters.client) parts.push(`Client: ${filters.client}`);
     if (filters.status) parts.push(`Status: ${filters.status}`);
-    if (filters.paymentStatus) parts.push(`Payment: ${pickLabel('#f-payment', filters.paymentStatus)}`);
+    if (!excludePrivate && filters.paymentStatus) {
+      parts.push(`Payment: ${pickLabel('#f-payment', filters.paymentStatus)}`);
+    }
     if (filters.type) parts.push(`Type: ${filters.type}`);
     if (filters.q) parts.push(`Search: "${filters.q}"`);
     return parts.join(' | ');

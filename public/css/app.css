@@ -262,30 +262,55 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 
 /* ---------- schedule PDF export ---------- */
 .pdf-export-card { margin-top: 14px; }
-.pdf-export-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-@media (min-width: 640px) { .pdf-export-grid { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 1100px) { .pdf-export-grid { grid-template-columns: repeat(6, 1fr); } }
-.pdf-export-btn {
-  display: flex; align-items: center; gap: 10px; text-align: left;
-  padding: 11px 12px; border-radius: var(--radius-sm); cursor: pointer;
-  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
-  font: inherit; transition: border-color .14s ease, background .14s ease, transform .12s ease, box-shadow .14s ease;
+.pdf-type-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
 }
-.pdf-export-btn:hover:not(:disabled), .pdf-export-btn:focus-visible:not(:disabled) {
-  border-color: var(--accent); background: var(--accent-soft); transform: translateY(-1px);
-  box-shadow: var(--shadow-sm); outline: none;
+.pdf-type-btn {
+  padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
+  font: inherit; font-size: 12.5px; font-weight: 600;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
 }
-.pdf-export-btn:active:not(:disabled) { transform: translateY(0); }
-.pdf-export-btn:disabled { opacity: .55; cursor: progress; }
-.pdf-export-icon {
-  flex: none; width: 32px; height: 32px; border-radius: 9px;
-  display: grid; place-items: center;
-  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent);
+.pdf-type-btn:hover { border-color: var(--accent-line); color: var(--text); }
+.pdf-type-btn.active {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong);
 }
-.pdf-export-icon svg { width: 16px; height: 16px; }
-.pdf-export-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pdf-export-text b { font-size: 13px; font-weight: 680; line-height: 1.2; white-space: nowrap; }
-.pdf-export-text .small { font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdf-picker-row {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px;
+  padding: 11px 12px; margin-bottom: 12px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.pdf-field { display: flex; flex-direction: column; gap: 4px; min-width: 150px; flex: 1 1 150px; max-width: 220px; }
+.pdf-field label { font-size: 11px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.pdf-field input, .pdf-field select {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; min-height: 36px;
+}
+.pdf-quick-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pdf-quick-btn { padding: 7px 10px; font-size: 12px; }
+.pdf-range-note { align-self: center; }
+.pdf-actions-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
+.pdf-check {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  font-size: 13px; color: var(--text); user-select: none;
+}
+.pdf-check input[type="checkbox"] {
+  width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; margin: 0;
+}
+.pdf-download-btn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px;
+  font-weight: 650; white-space: nowrap;
+}
+.pdf-download-btn svg { width: 16px; height: 16px; flex: none; }
+.pdf-download-btn:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 640px) {
+  .pdf-field { max-width: none; }
+  .pdf-field input, .pdf-field select { font-size: 16px; }
+  .pdf-actions-row { flex-direction: column; align-items: stretch; }
+  .pdf-download-btn { justify-content: center; width: 100%; }
+}
 
 /* ---------- KPIs ---------- */
 .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
