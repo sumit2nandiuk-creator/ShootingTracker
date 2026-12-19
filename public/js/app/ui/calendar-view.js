@@ -1,5 +1,6 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
 import { DAY_SHORT, MONTH_NAMES, MONTH_SHORT, dayKey, formatMoney } from '../core/format.js';
+import { prefersReducedMotion } from '../core/motion.js';
 import { STATUS_ORDER, appStatus, statusLabel, statusPill } from '../domain/shoot-status.js';
 
 /**
@@ -101,7 +102,7 @@ export class CalendarView {
     $('#cal-view-list').classList.toggle('active', listMode);
     $('#cal-view-grid').setAttribute('aria-pressed', String(!listMode));
     $('#cal-view-list').setAttribute('aria-pressed', String(listMode));
-    if (listMode) this.#renderList();
+    if (listMode) this.#renderList({ scrollToToday: true });
     else this.#renderGrid();
   }
 
@@ -189,18 +190,24 @@ export class CalendarView {
       : `<span class="legend-empty">No entries in ${MONTH_NAMES[this.month]} ${this.year}</span>`;
   }
 
-  #renderList() {
+  #renderList({ scrollToToday = false } = {}) {
     const wrap = $('#cal-list');
     const daysInMonth = new Date(this.year, this.month + 1, 0).getDate();
+    const now = this.today();
+    const todayKey = dayKey(now);
+    const isCurrentMonth = this.year === now.getFullYear() && this.month === now.getMonth();
     const rows = [];
+    const dateKeys = [];
 
     for (let day = 1; day <= daysInMonth; day++) {
       const key = dayKey(new Date(this.year, this.month, day));
       const shoots = this.shootsOn(key);
       if (!shoots.length) continue;
+      dateKeys.push(key);
       const date = new Date(this.year, this.month, day);
+      const isToday = key === todayKey;
       rows.push(`
-      <div class="cal-list-row" data-date="${key}">
+      <div class="cal-list-row${isToday ? ' is-today' : ''}" data-date="${key}"${isToday ? ' aria-current="date"' : ''}>
         <div class="cl-date"><span class="cl-dow">${DAY_SHORT[date.getDay()]}</span><span class="cl-day">${day}</span><span class="cl-mon">${MONTH_SHORT[this.month]}</span></div>
         <div class="cl-events">
           ${shoots
@@ -229,6 +236,21 @@ export class CalendarView {
     $$('#cal-list .cal-list-row').forEach((row) =>
       row.addEventListener('click', () => this.actions.newShoot(row.dataset.date))
     );
+
+    if (scrollToToday && isCurrentMonth && dateKeys.length) {
+      const targetDate = findListScrollDate(dateKeys, todayKey);
+      if (targetDate) {
+        const scroll = () => {
+          const targetRow = $(`#cal-list .cal-list-row[data-date="${targetDate}"]`);
+          targetRow?.scrollIntoView?.({
+            block: 'start',
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+          });
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scroll);
+        else scroll();
+      }
+    }
   }
 
   #renderGrid(recenter = true) {
@@ -291,6 +313,20 @@ export class CalendarView {
     }
     return cells.join('');
   }
+}
+
+/**
+ * Pick which list row to scroll to when entering List view in the current
+ * month: today if present, otherwise the first upcoming entry in that month.
+ *
+ * @param {string[]} dateKeys ascending `YYYY-MM-DD` dates rendered in the list
+ * @param {string} todayKey local `YYYY-MM-DD` for today
+ * @returns {string|null}
+ */
+export function findListScrollDate(dateKeys, todayKey) {
+  if (!dateKeys || !dateKeys.length || !todayKey) return null;
+  if (dateKeys.includes(todayKey)) return todayKey;
+  return dateKeys.find((date) => date > todayKey) || null;
 }
 
 /** Which page the scroller settled on: -1 previous, 0 current, 1 next. */

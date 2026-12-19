@@ -940,3 +940,103 @@ test('pull-to-refresh handles valid pulls, cancels swipes and guards concurrent 
   ptr.unmount();
   assert.equal(target.listeners.size, 0);
 });
+
+test('calendar list view chooses today or the next upcoming date to scroll to', async () => {
+  const { findListScrollDate } = await load('ui/calendar-view.js');
+
+  assert.equal(findListScrollDate(['2026-12-02', '2026-12-19', '2026-12-25'], '2026-12-19'), '2026-12-19');
+  assert.equal(findListScrollDate(['2026-12-02', '2026-12-21', '2026-12-25'], '2026-12-19'), '2026-12-21');
+  assert.equal(findListScrollDate(['2026-12-02', '2026-12-10'], '2026-12-19'), null);
+  assert.equal(findListScrollDate([], '2026-12-19'), null);
+});
+
+test('switching calendar to list view highlights and scrolls to today only in the current month', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+
+  class ClassList {
+    values = new Set();
+    add(...cs) { cs.forEach((c) => this.values.add(c)); }
+    remove(...cs) { cs.forEach((c) => this.values.delete(c)); }
+    contains(c) { return this.values.has(c); }
+    toggle(c, force) {
+      const on = force === undefined ? !this.contains(c) : force;
+      if (on) this.add(c);
+      else this.remove(c);
+      return on;
+    }
+  }
+  const makeEl = () => ({
+    innerHTML: '',
+    classList: new ClassList(),
+    setAttribute() {},
+    addEventListener() {}
+  });
+  const listWrap = makeEl();
+  const scrolled = [];
+  const elements = {
+    '#view-calendar': makeEl(),
+    '#cal-list': listWrap,
+    '#cal-view-grid': makeEl(),
+    '#cal-view-list': makeEl()
+  };
+
+  globalThis.document = {
+    querySelector: (selector) => {
+      if (elements[selector]) return elements[selector];
+      const match = selector.match(/^#cal-list \.cal-list-row\[data-date="([^"]+)"\]$/);
+      if (match) {
+        return {
+          scrollIntoView: (opts) => scrolled.push({ date: match[1], opts })
+        };
+      }
+      return null;
+    },
+    querySelectorAll: () => []
+  };
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  globalThis.requestAnimationFrame = (fn) => fn();
+
+  try {
+    const { CalendarView } = await load('ui/calendar-view.js');
+    const calendar = new CalendarView({
+      api: {},
+      actions: {},
+      today: () => new Date(2026, 11, 19)
+    });
+    calendar.byDate = {
+      '2026-12-05': [{ id: 1, title: 'Earlier', fee: 1000, status: 'completed' }],
+      '2026-12-19': [{ id: 2, title: 'Today Shoot', fee: 2000, status: 'planned' }],
+      '2026-12-25': [{ id: 3, title: 'Later', fee: 3000, status: 'planned' }]
+    };
+
+    calendar.setMode('list');
+    assert.match(listWrap.innerHTML, /class="cal-list-row is-today" data-date="2026-12-19" aria-current="date"/);
+    assert.deepEqual(scrolled, [{ date: '2026-12-19', opts: { block: 'start', behavior: 'smooth' } }]);
+
+    // Another month does not scroll even when switching to list mode
+    scrolled.length = 0;
+    calendar.year = 2026;
+    calendar.month = 10; // November
+    calendar.byDate = { '2026-11-10': [{ id: 4, title: 'Nov', fee: 1000, status: 'completed' }] };
+    calendar.setMode('list');
+    assert.doesNotMatch(listWrap.innerHTML, /is-today/);
+    assert.deepEqual(scrolled, []);
+
+    // Reduced motion scrolls immediately without smooth animation
+    globalThis.window = { matchMedia: () => ({ matches: true }) };
+    calendar.year = 2026;
+    calendar.month = 11;
+    calendar.byDate = { '2026-12-22': [{ id: 5, title: 'Upcoming', fee: 1500, status: 'planned' }] };
+    calendar.setMode('list');
+    assert.deepEqual(scrolled, [{ date: '2026-12-22', opts: { block: 'start', behavior: 'auto' } }]);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+    if (originalRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', originalRaf);
+    else delete globalThis.requestAnimationFrame;
+  }
+});
