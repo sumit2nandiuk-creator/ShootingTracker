@@ -1169,3 +1169,100 @@ test('switching calendar to list view highlights and scrolls to today only in th
     else delete globalThis.requestAnimationFrame;
   }
 });
+
+test('toaster replaces the previous popup instead of stacking multiple toasts', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+
+  const makeEl = () => {
+    const classes = new Set();
+    return {
+      className: '',
+      textContent: '',
+      parent: null,
+      classList: {
+        add: (...names) => names.forEach((n) => classes.add(n)),
+        contains: (name) => classes.has(name)
+      },
+      remove() {
+        if (!this.parent) return;
+        const idx = this.parent.children.indexOf(this);
+        if (idx >= 0) this.parent.children.splice(idx, 1);
+        this.parent = null;
+      }
+    };
+  };
+
+  const container = {
+    children: [],
+    appendChild(child) {
+      child.parent = this;
+      this.children.push(child);
+    },
+    replaceChildren() {
+      for (const child of this.children) child.parent = null;
+      this.children = [];
+    }
+  };
+
+  let nextId = 1;
+  const timers = new Map();
+  globalThis.setTimeout = (fn, ms) => {
+    const id = nextId++;
+    timers.set(id, { fn, ms });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    timers.delete(id);
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      querySelector: () => container,
+      createElement: () => makeEl()
+    }
+  });
+
+  try {
+    const { Toaster } = await load('ui/toaster.js');
+    const toaster = new Toaster({ container, timeoutMs: 100 });
+
+    toaster.success('Sep 26: ₹38,000');
+    assert.equal(container.children.length, 1);
+    assert.equal(container.children[0].textContent, 'Sep 26: ₹38,000');
+    assert.equal(timers.size, 1);
+
+    // Rapid second click replaces the first toast and cancels its timer
+    toaster.success('Oct 26: ₹41,000');
+    assert.equal(container.children.length, 1);
+    assert.equal(container.children[0].textContent, 'Oct 26: ₹41,000');
+    assert.equal(timers.size, 1);
+
+    // Trigger expiry -> marks leaving, then click again mid-exit
+    const [hideId, hideTimer] = [...timers.entries()][0];
+    timers.delete(hideId);
+    hideTimer.fn();
+    assert.equal(container.children[0].classList.contains('leaving'), true);
+
+    toaster.error('Nov 26: ₹44,000');
+    assert.equal(container.children.length, 1);
+    assert.equal(container.children[0].textContent, 'Nov 26: ₹44,000');
+    assert.equal(container.children[0].className, 'toast err');
+    assert.equal(timers.size, 1);
+
+    // Full exit removes the active toast cleanly
+    const [id2, t2] = [...timers.entries()][0];
+    timers.delete(id2);
+    t2.fn();
+    const [id3, t3] = [...timers.entries()][0];
+    timers.delete(id3);
+    t3.fn();
+    assert.equal(container.children.length, 0);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
