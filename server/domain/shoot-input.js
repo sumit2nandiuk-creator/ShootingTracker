@@ -22,6 +22,7 @@ const WRITABLE_SHOOT_COLUMNS = Object.freeze([
 ]);
 
 const isBlank = (value) => value === null || value === undefined || value === '';
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 
 /**
  * A validated, database-shaped shoot payload.
@@ -33,13 +34,15 @@ const isBlank = (value) => value === null || value === undefined || value === ''
 class ShootInput {
   /**
    * @param {Record<string, unknown>} values column → value (already whitelisted)
-   * @param {{ coordinatorName?: string|null }} [extras]
+   * @param {{ coordinatorName?: string|null, clientRequestId?: string }} [extras]
    *        `coordinatorName` is `undefined` when untouched, `null` to clear the
    *        link and a string when the coordinator must be upserted by name.
+   *        `clientRequestId` is an optional idempotency key for creates.
    */
-  constructor(values, { coordinatorName } = {}) {
+  constructor(values, { coordinatorName, clientRequestId } = {}) {
     this.values = values;
     this.coordinatorName = coordinatorName;
+    this.clientRequestId = clientRequestId;
   }
 
   get columns() {
@@ -55,6 +58,14 @@ class ShootInput {
     const input = ShootInput.#normalize(body, false);
     if (!input.values.title || !input.values.shoot_date) {
       throw new ValidationError('title and shoot_date are required');
+    }
+    const rawRequestId = body.client_request_id;
+    const clientRequestId = rawRequestId === null || rawRequestId === undefined ? '' : String(rawRequestId).trim();
+    if (clientRequestId) {
+      if (!REQUEST_ID_PATTERN.test(clientRequestId)) {
+        throw new ValidationError('client_request_id must be 8-128 URL-safe characters');
+      }
+      input.clientRequestId = clientRequestId;
     }
     return input;
   }

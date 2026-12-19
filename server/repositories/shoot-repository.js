@@ -1,6 +1,7 @@
 'use strict';
 
 const { BASE_CTE, SHOOT_COLUMNS } = require('./shoot-queries');
+const { ConflictError } = require('../core/errors');
 const { withTranslatedErrors } = require('../persistence/pg-error-translator');
 
 /**
@@ -66,6 +67,35 @@ class ShootRepository {
       )
     );
     return result.rows[0].id;
+  }
+
+  /**
+   * Insert a shoot carrying a `dedupe_hash`, or return the existing row's id
+   * when a retry sends the same owner-scoped request key.
+   *
+   * @param {Record<string, unknown>} values column → value (must include `dedupe_hash` and `owner_id`)
+   * @param {{ query: Function }} [executor] a transaction client, when part of one
+   * @returns {Promise<{ id: number, duplicate: boolean }>}
+   */
+  async insertIdempotent(values, executor = this.database) {
+    const columns = Object.keys(values);
+    const placeholders = columns.map((_column, index) => `$${index + 1}`);
+    const result = await withTranslatedErrors(() =>
+      executor.query(
+        `INSERT INTO shoots (${columns.join(',')}) VALUES (${placeholders.join(',')})
+         ON CONFLICT (dedupe_hash) DO NOTHING
+         RETURNING id`,
+        Object.values(values).map(normalizeJson)
+      )
+    );
+    if (result.rows.length) return { id: result.rows[0].id, duplicate: false };
+
+    const existing = await executor.query(
+      'SELECT id FROM shoots WHERE dedupe_hash = $1 AND owner_id = $2',
+      [values.dedupe_hash, values.owner_id]
+    );
+    if (existing.rows.length) return { id: existing.rows[0].id, duplicate: true };
+    throw new ConflictError('Duplicate request key conflicted with an existing shoot');
   }
 
   /** @returns {Promise<boolean>} whether a row was updated */

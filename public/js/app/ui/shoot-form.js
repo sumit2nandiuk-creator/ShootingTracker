@@ -4,13 +4,23 @@ import { animateDisclosure, closeOverlay, openOverlay } from '../core/motion.js'
 import { appStatus } from '../domain/shoot-status.js';
 
 const NEW_COORDINATOR = '__new__';
+const SAVE_LABEL = 'Save Entry';
+const SAVING_LABEL = 'Saving…';
+
+function generateRequestKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 /** The new/edit shoot modal: fills the form, validates it, saves it. */
 export class ShootForm {
-  constructor({ api, actions, today = () => new Date() }) {
+  constructor({ api, actions, today = () => new Date(), newRequestKey = generateRequestKey }) {
     this.api = api;
     this.actions = actions;
     this.today = today;
+    this.newRequestKey = newRequestKey;
     this.modal = $('#shoot-modal');
     this.form = $('#shoot-form');
     this.coordinators = [];
@@ -19,6 +29,9 @@ export class ShootForm {
     this.titleMatches = [];
     this.titleActive = -1;
     this.selectedSuggestionTitle = null;
+    this.saving = false;
+    this.saveToken = 0;
+    this.createRequestKey = null;
   }
 
   mount() {
@@ -223,6 +236,9 @@ export class ShootForm {
    */
   open(shoot, presetDate) {
     const form = this.form;
+    this.saveToken++;
+    this.createRequestKey = shoot ? null : this.newRequestKey();
+    this.#setSaving(false);
     this.#clearPrefilled();
     this.selectedSuggestionTitle = null;
     form.reset();
@@ -309,24 +325,43 @@ export class ShootForm {
     };
   }
 
+  #setSaving(saving) {
+    this.saving = saving;
+    const button = $('#btn-save-shoot');
+    if (!button) return;
+    button.disabled = saving;
+    button.textContent = saving ? SAVING_LABEL : SAVE_LABEL;
+    if (saving) button.setAttribute?.('aria-busy', 'true');
+    else button.removeAttribute?.('aria-busy');
+  }
+
   async save() {
+    if (this.saving) return;
     const body = this.readValues();
     if (!body.title || !body.shoot_date) {
       this.actions.notifyError('Title and date are required');
       return;
     }
     const id = this.field('id').value;
+    const saveToken = ++this.saveToken;
+    // Lock the button immediately so double-taps (and taps during the close
+    // animation after a successful save) cannot fire a second POST.
+    this.#setSaving(true);
     try {
       if (id) {
         await this.api.updateShoot(id, body);
         this.actions.notify('Entry updated');
       } else {
-        await this.api.createShoot(body);
+        const payload = this.createRequestKey ? { ...body, client_request_id: this.createRequestKey } : body;
+        await this.api.createShoot(payload);
         this.actions.notify('Entry added');
       }
-      this.close();
       this.actions.dataChanged();
+      if (saveToken !== this.saveToken) return;
+      this.close();
     } catch (error) {
+      if (saveToken !== this.saveToken) return;
+      this.#setSaving(false);
       this.actions.notifyError('Save failed: ' + error.message);
     }
   }

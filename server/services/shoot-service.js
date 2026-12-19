@@ -1,8 +1,15 @@
 'use strict';
 
+const crypto = require('crypto');
 const { NotFoundError } = require('../core/errors');
 const { ShootFilter } = require('../domain/shoot-filter');
 const { ShootInput } = require('../domain/shoot-input');
+
+/** Prefix keeps manual idempotency keys disjoint from import md5 hashes. */
+function requestDedupeHash(ownerId, clientRequestId) {
+  const digest = crypto.createHash('sha256').update(`${ownerId}:${clientRequestId}`).digest('hex');
+  return `req:${digest}`;
+}
 
 /**
  * Use cases for shoots — always inside a {@link import('../domain/data-scope').DataScope}.
@@ -63,6 +70,11 @@ class ShootService {
       // an owner adding a shoot while viewing a member files it under that
       // member, so it shows up in the data they are looking at
       values.owner_id = scope.writeId;
+      if (input.clientRequestId) {
+        values.dedupe_hash = requestDedupeHash(scope.writeId, input.clientRequestId);
+        const result = await this.shootRepository.insertIdempotent(values, executor);
+        return result.id;
+      }
       return this.shootRepository.insert(values, executor);
     });
     return { id };

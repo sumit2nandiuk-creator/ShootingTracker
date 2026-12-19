@@ -80,3 +80,33 @@ test('update only carries the keys that were sent', () => {
 test('a non-object extra is replaced by an empty object', () => {
   assert.deepEqual(ShootInput.forUpdate({ extra: 'nope' }).values.extra, {});
 });
+
+test('create accepts a valid client_request_id without exposing it as a column', () => {
+  const input = ShootInput.forCreate({
+    title: 'Show academy',
+    shoot_date: '2027-01-01',
+    client_request_id: '  req-12345678-abcd  ',
+    dedupe_hash: 'spoofed'
+  });
+  assert.equal(input.clientRequestId, 'req-12345678-abcd');
+  assert.equal(input.values.client_request_id, undefined);
+  assert.equal(input.values.dedupe_hash, undefined, 'clients cannot set dedupe_hash directly');
+});
+
+test('create ignores blank client_request_id and rejects malformed ones', () => {
+  assert.equal(ShootInput.forCreate({ title: 'T', shoot_date: '2026-01-01', client_request_id: '   ' }).clientRequestId, undefined);
+  assert.throws(
+    () => ShootInput.forCreate({ title: 'T', shoot_date: '2026-01-01', client_request_id: 'short' }),
+    ValidationError
+  );
+  assert.throws(
+    () => ShootInput.forCreate({ title: 'T', shoot_date: '2026-01-01', client_request_id: 'bad key with spaces!' }),
+    ValidationError
+  );
+});
+
+test('update ignores client_request_id and dedupe_hash', () => {
+  const input = ShootInput.forUpdate({ title: 'Updated', client_request_id: 'req-12345678-abcd', dedupe_hash: 'abc' });
+  assert.equal(input.clientRequestId, undefined);
+  assert.deepEqual(input.values, { title: 'Updated' });
+});
