@@ -21,6 +21,24 @@ export function shouldOpenSwipe(offset) {
 }
 
 /**
+ * Apply the current horizontal swipe state to a row via CSS variables so the
+ * Date and Title cells stay pinned, Coordinator fades out, and Amount (plus
+ * trailing desktop columns) slides left to make room for the Delete button.
+ */
+function setRowSwipe(row, offset) {
+  const progress = Math.min(1, Math.max(0, Math.abs(offset) / SWIPE_ACTION_WIDTH));
+  // Fade Coordinator out slightly ahead of the sliding Amount cell to prevent overlap.
+  const coordFade = Math.min(1, progress * 1.4);
+  if (offset === 0) {
+    row.style.removeProperty('--swipe-x');
+    row.style.removeProperty('--swipe-fade');
+  } else {
+    row.style.setProperty('--swipe-x', `${offset}px`);
+    row.style.setProperty('--swipe-fade', String(coordFade));
+  }
+}
+
+/**
  * The shoots list, grouped into collapsible months.
  *
  * Holds the rows it last rendered so the CSV export and the "n shown" counter
@@ -165,7 +183,7 @@ export class ShootsView {
     button.classList.remove('is-swiping');
     if (animate) {
       row.classList.add('is-swiped-reset');
-      row.style.transform = '';
+      setRowSwipe(row, 0);
       button.style.width = '0px';
       setTimeout(() => {
         if (!this.openSwipe || this.openSwipe.row !== row) {
@@ -175,7 +193,7 @@ export class ShootsView {
       }, 200);
     } else {
       row.classList.remove('is-swiped-reset');
-      row.style.transform = '';
+      setRowSwipe(row, 0);
       button.remove();
     }
   }
@@ -225,7 +243,7 @@ export class ShootsView {
         row.classList.remove('is-swiped-reset');
         row.classList.add('is-swiping');
         button.classList.add('is-swiping');
-        row.style.transform = `translateX(${offset}px)`;
+        setRowSwipe(row, offset);
         button.style.width = `${Math.abs(offset)}px`;
       },
       { passive: false }
@@ -238,7 +256,7 @@ export class ShootsView {
       if (button) button.classList.remove('is-swiping');
       if (shouldOpenSwipe(offset) && button) {
         row.classList.add('is-swiped-reset');
-        row.style.transform = `translateX(-${SWIPE_ACTION_WIDTH}px)`;
+        setRowSwipe(row, -SWIPE_ACTION_WIDTH);
         button.style.width = `${SWIPE_ACTION_WIDTH}px`;
         this.openSwipe = { row, body, button, shoot };
       } else if (button) {
