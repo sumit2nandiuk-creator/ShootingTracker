@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   buildCalendarFeedIcs,
+  classifyCalendarClient,
   computeFeedEtag,
   generateFeedToken,
   isValidFeedToken
@@ -37,6 +38,9 @@ function makeFakeFeedRepo() {
         owner_id: Number(ownerId),
         token,
         include_private: Boolean(includePrivate),
+        last_polled_at: null,
+        last_polled_agent: null,
+        poll_count: 0,
         created_at: prev ? prev.created_at : now,
         updated_at: now
       };
@@ -49,6 +53,16 @@ function makeFakeFeedRepo() {
       const row = { ...prev, include_private: Boolean(includePrivate), updated_at: new Date().toISOString() };
       byOwner.set(Number(ownerId), row);
       return row;
+    },
+    async recordPoll(ownerId, { clientLabel }) {
+      const prev = byOwner.get(Number(ownerId));
+      if (!prev) return;
+      byOwner.set(Number(ownerId), {
+        ...prev,
+        last_polled_at: new Date().toISOString(),
+        last_polled_agent: clientLabel,
+        poll_count: (prev.poll_count || 0) + 1
+      });
     },
     async deleteByOwnerId(ownerId) {
       return byOwner.delete(Number(ownerId));
@@ -179,25 +193,48 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   assert.equal(enabled.includePrivate, false);
   assert.equal(enabled.feedPath, `/api/calendar/${enabled.token}.ics`);
 
-  const renderedPrivate = await service.renderFeedByToken(enabled.token);
+  const renderedPrivate = await service.renderFeedByToken(enabled.token, {
+    userAgent: 'iOS/18.1 (22B83) dataaccessd/1.0'
+  });
   assert.ok(renderedPrivate);
   assert.equal(unfold(renderedPrivate.ics).includes('Fee:'), false);
   assert.equal(renderedPrivate.etag, computeFeedEtag(renderedPrivate.ics));
 
-  // toggle privacy without rotating URL
+  const polledOnce = await service.getStatus(scope);
+  assert.ok(polledOnce.lastPolledAt);
+  assert.equal(polledOnce.lastPolledAgent, 'Apple Calendar');
+  assert.equal(polledOnce.pollCount, 1);
+
+  // toggle privacy without rotating URL or losing poll telemetry
   const updated = await service.updateSettings(scope, { includePrivate: true });
   assert.equal(updated.token, enabled.token);
   assert.equal(updated.includePrivate, true);
-  const renderedFull = await service.renderFeedByToken(enabled.token);
+  assert.equal(updated.pollCount, 1);
+  const renderedFull = await service.renderFeedByToken(enabled.token, {
+    userAgent: 'Google-Calendar-Importer'
+  });
   assert.ok(unfold(renderedFull.ics).includes('Coordinator: Meera'));
   assert.notEqual(renderedFull.etag, renderedPrivate.etag);
+  const polledTwice = await service.getStatus(scope);
+  assert.equal(polledTwice.lastPolledAgent, 'Google Calendar');
+  assert.equal(polledTwice.pollCount, 2);
 
-  // reset rotates token and revokes old link immediately
+  // reset rotates token, revokes old link immediately, and clears poll telemetry
   const rotated = await service.enableOrReset(scope);
   assert.notEqual(rotated.token, enabled.token);
   assert.equal(rotated.includePrivate, true);
+  assert.equal(rotated.lastPolledAt, null);
+  assert.equal(rotated.pollCount, 0);
   assert.equal(await service.renderFeedByToken(enabled.token), null);
   assert.ok(await service.renderFeedByToken(rotated.token));
+
+  // telemetry failures must never break delivering the calendar feed
+  const origRecordPoll = calendarFeedRepository.recordPoll;
+  calendarFeedRepository.recordPoll = async () => {
+    throw new Error('transient write error');
+  };
+  assert.ok(await service.renderFeedByToken(rotated.token));
+  calendarFeedRepository.recordPoll = origRecordPoll;
 
   // inactive owner immediately loses feed access
   calendarFeedRepository.activeUsers.get(1).is_active = false;
@@ -212,27 +249,42 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   assert.ok(ensureCalls >= 6);
 });
 
-test('SchemaInitializer.inspect detects missing calendar_feeds table for auto-migration', async () => {
+test('SchemaInitializer.inspect detects missing calendar_feeds table and sync columns for auto-migration', async () => {
   const mk = (row) =>
     new SchemaInitializer({
       database: { query: async () => ({ rows: [row] }) }
     });
-  assert.deepEqual(await mk({ has_users: false, has_owner: 0, has_feeds: false }).inspect(), {
+  assert.deepEqual(await mk({ has_users: false, has_owner: 0, has_feeds: false, has_feed_sync: 0 }).inspect(), {
     needed: true,
     reason: 'fresh'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 0, has_feeds: false }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 0, has_feeds: false, has_feed_sync: 0 }).inspect(), {
     needed: true,
     reason: 'pre-per-user'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: false }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: false, has_feed_sync: 0 }).inspect(), {
     needed: true,
     reason: 'missing-calendar-feeds'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 0 }).inspect(), {
+    needed: true,
+    reason: 'missing-calendar-feed-sync'
+  });
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1 }).inspect(), {
     needed: false,
     reason: 'current'
   });
+});
+
+test('classifyCalendarClient maps raw User-Agent headers to short privacy-safe labels', () => {
+  assert.equal(classifyCalendarClient('Google-Calendar-Importer'), 'Google Calendar');
+  assert.equal(classifyCalendarClient('iOS/18.1 (22B83) dataaccessd/1.0'), 'Apple Calendar');
+  assert.equal(classifyCalendarClient('macOS/15.0 CalendarAgent/990'), 'Apple Calendar');
+  assert.equal(classifyCalendarClient('Microsoft Outlook 16.0'), 'Outlook');
+  assert.equal(classifyCalendarClient('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1) AppleWebKit/605.1.15 Safari/604.1'), 'Browser');
+  assert.equal(classifyCalendarClient('curl/8.5.0'), 'Script / test');
+  assert.equal(classifyCalendarClient('SomeCustomApp/1.0'), 'Calendar app');
+  assert.equal(classifyCalendarClient(''), null);
 });
 
 test('buildCalendarFeedIcs handles all-day multi-day, overnight, and open-ended timed events', () => {

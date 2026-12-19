@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=52" />
+  <link rel="stylesheet" href="css/app.css?v=53" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -296,6 +296,14 @@
             <button id="btn-cal-feed-copy" class="btn btn-primary" type="button">Copy Link</button>
             <a id="cal-feed-webcal" class="btn" href="#">Subscribe (iPhone)</a>
           </div>
+          <div class="cal-sync-status" id="cal-feed-sync-meta" aria-live="polite">
+            <span class="cal-sync-dot waiting" id="cal-feed-sync-dot" aria-hidden="true"></span>
+            <div class="cal-sync-status-text">
+              <b id="cal-feed-sync-label">Waiting for first sync</b>
+              <span class="muted small" id="cal-feed-sync-detail">Not fetched by your calendar app yet</span>
+            </div>
+            <button id="btn-cal-feed-refresh" class="btn cal-sync-refresh" type="button" title="Check sync status">Refresh</button>
+          </div>
           <label class="pdf-check cal-sync-check" for="cal-feed-exclude-on">
             <input type="checkbox" id="cal-feed-exclude-on" checked />
             <span>Exclude payment &amp; coordinator details</span>
@@ -458,6 +466,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=59"></script>
+  <script type="module" src="js/app/main.js?v=60"></script>
 </body>
 </html>

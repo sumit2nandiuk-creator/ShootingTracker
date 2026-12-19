@@ -28,6 +28,7 @@ export class ProfileView {
 
     $('#btn-cal-feed-enable')?.addEventListener('click', () => this.enableCalendarFeed());
     $('#btn-cal-feed-copy')?.addEventListener('click', () => this.copyCalendarFeedUrl());
+    $('#btn-cal-feed-refresh')?.addEventListener('click', () => this.loadCalendarFeed({ notify: true }));
     $('#cal-feed-exclude-on')?.addEventListener('change', (event) => this.toggleExcludePrivate(event.target.checked));
     $('#btn-cal-feed-reset')?.addEventListener('click', () => this.resetCalendarFeed());
     $('#btn-cal-feed-revoke')?.addEventListener('click', () => this.revokeCalendarFeed());
@@ -49,6 +50,54 @@ export class ProfileView {
     const httpsUrl = `${String(origin).replace(/\/+$/, '')}${feedPath}`;
     const webcalUrl = httpsUrl.replace(/^https?:\/\//i, 'webcal://');
     return { httpsUrl, webcalUrl };
+  }
+
+  /**
+   * Format the sync telemetry returned by `GET /api/calendar-feed` into a
+   * compact status summary for the Profile card.
+   *
+   * @param {object|null} feed
+   * @param {number} [nowMs] injectable clock for deterministic tests
+   */
+  static formatSyncSummary(feed, nowMs = Date.now()) {
+    if (!feed || !feed.lastPolledAt) {
+      return {
+        state: 'waiting',
+        text: 'Waiting for first sync',
+        detail: 'Not fetched by your calendar app yet',
+        exactTitle: ''
+      };
+    }
+
+    const polledMs = new Date(feed.lastPolledAt).getTime();
+    if (!Number.isFinite(polledMs)) {
+      return {
+        state: 'waiting',
+        text: 'Waiting for first sync',
+        detail: 'Not fetched by your calendar app yet',
+        exactTitle: ''
+      };
+    }
+
+    const ageSec = Math.max(0, Math.floor((nowMs - polledMs) / 1000));
+    let ageLabel;
+    if (ageSec < 45) ageLabel = 'just now';
+    else if (ageSec < 3600) ageLabel = `${Math.floor(ageSec / 60)} min ago`;
+    else if (ageSec < 48 * 3600) ageLabel = `${Math.floor(ageSec / 3600)} hr ago`;
+    else ageLabel = `${Math.floor(ageSec / 86400)} days ago`;
+
+    const agent = feed.lastPolledAgent ? String(feed.lastPolledAgent) : '';
+    const staleLimitHours = agent === 'Google Calendar' ? 30 : 3;
+    const state = ageSec > staleLimitHours * 3600 ? 'stale' : 'ok';
+    const count = Number(feed.pollCount) || 1;
+    const checkText = count === 1 ? '1 check recorded' : `${count} checks recorded`;
+
+    return {
+      state,
+      text: `Last synced: ${ageLabel}${agent ? ` · ${agent}` : ''}`,
+      detail: state === 'stale' ? `${checkText} — longer than usual` : checkText,
+      exactTitle: new Date(polledMs).toLocaleString('en-IN')
+    };
   }
 
   /**
@@ -109,17 +158,22 @@ export class ProfileView {
   }
 
   /** Fetch the scoped account's current live calendar feed status. */
-  async loadCalendarFeed() {
+  async loadCalendarFeed({ notify = false } = {}) {
     if (!$('#calendar-sync-card')) return;
     const seq = ++this.feedLoadSeq;
+    const refreshBtn = $('#btn-cal-feed-refresh');
+    if (notify && refreshBtn) refreshBtn.disabled = true;
     try {
       const feed = await this.api.getCalendarFeed();
       if (seq !== this.feedLoadSeq) return;
       this.feed = feed;
       this.renderCalendarFeed(feed);
+      if (notify) this.#notify('Sync status refreshed.');
     } catch (error) {
       if (seq !== this.feedLoadSeq) return;
       this.#notifyError(`Calendar sync: ${error.message}`);
+    } finally {
+      if (refreshBtn && seq === this.feedLoadSeq) refreshBtn.disabled = false;
     }
   }
 
@@ -149,6 +203,18 @@ export class ProfileView {
     if (webcalLink) webcalLink.setAttribute('href', webcalUrl);
     const excludeToggle = $('#cal-feed-exclude-on');
     if (excludeToggle) excludeToggle.checked = !feed.includePrivate;
+
+    const summary = ProfileView.formatSyncSummary(feed);
+    const dot = $('#cal-feed-sync-dot');
+    if (dot) dot.className = `cal-sync-dot ${summary.state}`;
+    const label = $('#cal-feed-sync-label');
+    if (label) {
+      label.textContent = summary.text;
+      if (summary.exactTitle) label.setAttribute('title', summary.exactTitle);
+      else label.removeAttribute('title');
+    }
+    const detail = $('#cal-feed-sync-detail');
+    if (detail) detail.textContent = summary.detail;
   }
 
   async enableCalendarFeed() {

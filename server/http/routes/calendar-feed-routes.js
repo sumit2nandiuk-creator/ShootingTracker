@@ -17,7 +17,9 @@ function createPublicCalendarFeedRouter({ calendarFeedService }) {
   router.get(
     '/:token.ics',
     asyncHandler(async (req, res) => {
-      const rendered = await calendarFeedService.renderFeedByToken(req.params.token);
+      const rendered = await calendarFeedService.renderFeedByToken(req.params.token, {
+        userAgent: typeof req.get === 'function' ? req.get('user-agent') : req.headers['user-agent']
+      });
       if (!rendered) {
         res.set('Cache-Control', 'no-store');
         res.set('X-Robots-Tag', 'noindex, nofollow');

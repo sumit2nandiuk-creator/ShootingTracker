@@ -1,5 +1,7 @@
 'use strict';
 
+const FEED_COLUMNS = 'owner_id, token, include_private, last_polled_at, last_polled_agent, poll_count, created_at, updated_at';
+
 /** SQL for `calendar_feeds` — private tokenized .ics subscription links. */
 class CalendarFeedRepository {
   /** @param {{ database: import('../persistence/postgres-database').Database }} deps */
@@ -10,7 +12,7 @@ class CalendarFeedRepository {
   /** @returns {Promise<object|null>} */
   async findByOwnerId(ownerId) {
     const result = await this.database.query(
-      `SELECT owner_id, token, include_private, created_at, updated_at
+      `SELECT ${FEED_COLUMNS}
        FROM calendar_feeds
        WHERE owner_id = $1`,
       [Number(ownerId)]
@@ -26,7 +28,8 @@ class CalendarFeedRepository {
    */
   async findByToken(token) {
     const result = await this.database.query(
-      `SELECT cf.owner_id, cf.token, cf.include_private, cf.created_at, cf.updated_at,
+      `SELECT cf.owner_id, cf.token, cf.include_private, cf.last_polled_at,
+              cf.last_polled_agent, cf.poll_count, cf.created_at, cf.updated_at,
               u.name AS owner_name, u.email AS owner_email
        FROM calendar_feeds cf
        INNER JOIN app_users u ON u.id = cf.owner_id
@@ -36,16 +39,19 @@ class CalendarFeedRepository {
     return result.rows[0] || null;
   }
 
-  /** Create or rotate an owner's feed token atomically. */
+  /** Create or rotate an owner's feed token atomically (resets poll telemetry). */
   async upsertForOwner(ownerId, { token, includePrivate = false }) {
     const result = await this.database.query(
-      `INSERT INTO calendar_feeds (owner_id, token, include_private, updated_at)
-       VALUES ($1, $2, $3, now())
+      `INSERT INTO calendar_feeds (owner_id, token, include_private, last_polled_at, last_polled_agent, poll_count, updated_at)
+       VALUES ($1, $2, $3, NULL, NULL, 0, now())
        ON CONFLICT (owner_id) DO UPDATE
          SET token = EXCLUDED.token,
              include_private = EXCLUDED.include_private,
+             last_polled_at = NULL,
+             last_polled_agent = NULL,
+             poll_count = 0,
              updated_at = now()
-       RETURNING owner_id, token, include_private, created_at, updated_at`,
+       RETURNING ${FEED_COLUMNS}`,
       [Number(ownerId), String(token), Boolean(includePrivate)]
     );
     return result.rows[0];
@@ -57,10 +63,22 @@ class CalendarFeedRepository {
       `UPDATE calendar_feeds
        SET include_private = $2, updated_at = now()
        WHERE owner_id = $1
-       RETURNING owner_id, token, include_private, created_at, updated_at`,
+       RETURNING ${FEED_COLUMNS}`,
       [Number(ownerId), Boolean(includePrivate)]
     );
     return result.rows[0] || null;
+  }
+
+  /** Record that a calendar client fetched (or revalidated via ETag) this feed. */
+  async recordPoll(ownerId, { clientLabel = null } = {}) {
+    await this.database.query(
+      `UPDATE calendar_feeds
+       SET last_polled_at = now(),
+           last_polled_agent = $2,
+           poll_count = COALESCE(poll_count, 0) + 1
+       WHERE owner_id = $1`,
+      [Number(ownerId), clientLabel ? String(clientLabel).slice(0, 64) : null]
+    );
   }
 
   /** Delete an owner's feed link, immediately revoking access. */
