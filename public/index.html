@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=44" />
+  <link rel="stylesheet" href="css/app.css?v=45" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -26,18 +26,6 @@
 <body>
   <!-- boot splash: painted before anything else, gone within 1.5s -->
   <div class="app-loader" id="app-loader" role="status" aria-label="Loading Income Tracker">
-    <div class="app-loader-mark">
-      <svg class="app-loader-ring" viewBox="0 0 80 80" aria-hidden="true">
-        <circle class="ring-track" cx="40" cy="40" r="35" />
-        <circle class="ring-arc" cx="40" cy="40" r="35" />
-      </svg>
-      <span class="app-loader-badge" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H20v16H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3"/><path d="M3 8h17M16 13h4"/><circle cx="16" cy="13" r=".6" fill="currentColor"/></svg>
-      </span>
-    </div>
-  </div>
-
-  <div class="tab-loader" id="tab-loader" role="status" aria-label="Loading tab" aria-hidden="true">
     <div class="app-loader-mark">
       <svg class="app-loader-ring" viewBox="0 0 80 80" aria-hidden="true">
         <circle class="ring-track" cx="40" cy="40" r="35" />
@@ -164,17 +152,19 @@
           <button id="cal-view-list" class="btn btn-ghost" aria-pressed="false">List</button>
         </div>
       </div>
-      <div class="cal-frame">
-        <div class="cal-head-row">
-          <div class="cal-dow">Sun</div><div class="cal-dow">Mon</div><div class="cal-dow">Tue</div><div class="cal-dow">Wed</div><div class="cal-dow">Thu</div><div class="cal-dow">Fri</div><div class="cal-dow">Sat</div>
+      <div id="cal-body" class="cal-body">
+        <div class="cal-frame">
+          <div class="cal-head-row">
+            <div class="cal-dow">Sun</div><div class="cal-dow">Mon</div><div class="cal-dow">Tue</div><div class="cal-dow">Wed</div><div class="cal-dow">Thu</div><div class="cal-dow">Fri</div><div class="cal-dow">Sat</div>
+          </div>
+          <div class="cal-scroll" id="cal-scroll">
+            <div class="cal-page" data-delta="-1"><div class="cal-grid"></div></div>
+            <div class="cal-page" data-delta="0"><div class="cal-grid"></div></div>
+            <div class="cal-page" data-delta="1"><div class="cal-grid"></div></div>
+          </div>
         </div>
-        <div class="cal-scroll" id="cal-scroll">
-          <div class="cal-page" data-delta="-1"><div class="cal-grid"></div></div>
-          <div class="cal-page" data-delta="0"><div class="cal-grid"></div></div>
-          <div class="cal-page" data-delta="1"><div class="cal-grid"></div></div>
-        </div>
+        <div id="cal-list" class="cal-list hidden"></div>
       </div>
-      <div id="cal-list" class="cal-list hidden"></div>
       <div class="cal-mobile-note muted small">Tap a day to add an entry · tap an entry to open it</div>
     </section>
 
@@ -367,6 +357,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=51"></script>
+  <script type="module" src="js/app/main.js?v=52"></script>
 </body>
 </html>
