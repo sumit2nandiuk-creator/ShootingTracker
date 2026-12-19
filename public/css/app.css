@@ -1011,6 +1011,23 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 .app-loader-badge svg { width: 24px; height: 24px; }
 @keyframes badge-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 
+/* ---------- tab loader ----------
+   Matches the boot splash mark while switching between async tabs, sitting
+   below the sticky header (z-index 40) and bottom dock (z-index 50) so
+   navigation stays visible and responsive during loads. */
+.tab-loader {
+  position: fixed; inset: 0; z-index: 35;
+  display: grid; place-content: center; justify-items: center;
+  padding: 56px 0 calc(84px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg); color: var(--text);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .2s ease, visibility .2s ease;
+}
+@media (min-width: 769px) { .tab-loader { padding-bottom: 0; } }
+.tab-loader.is-active { opacity: 1; visibility: visible; pointer-events: auto; }
+.tab-loader:not(.is-active) .app-loader-ring .ring-arc,
+.tab-loader:not(.is-active) .app-loader-badge { animation: none; }
+
 /* ---------- reduced motion ----------
    One switch for visitors who asked the OS for less movement: everything still
    happens, it just happens at once. The JS helpers check the same query. */
