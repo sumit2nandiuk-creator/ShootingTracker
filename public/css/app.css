@@ -140,12 +140,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 /* stop mobile browsers from inflating (i.e. visually zooming) the text on rotate */
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: contain; }
 body {
   background: var(--bg);
   color: var(--text);
   font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
   min-height: 100vh;
+  overscroll-behavior-y: contain;
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3 { margin: 0; font-weight: 650; }
@@ -924,6 +925,34 @@ html.overlay-open, body.overlay-open { overflow: hidden; }
   .cell-date { font-size: 11px; }
   .fee-bubble { font-size: 10px; padding: 2px 4px; }
 }
+
+/* ---------- pull-to-refresh ---------- */
+.ptr-indicator {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 50%;
+  z-index: 45;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -56px) scale(.86);
+  transition: transform .22s cubic-bezier(.2, .8, .2, 1), opacity .18s ease, color .15s ease, border-color .15s ease;
+  will-change: transform, opacity;
+}
+.ptr-indicator.is-pulling { transition: none; }
+.ptr-indicator.is-ready,
+.ptr-indicator.is-refreshing { color: var(--accent); border-color: var(--accent-line); }
+.ptr-icon { width: 20px; height: 20px; display: block; }
+.ptr-indicator.is-refreshing .ptr-icon { animation: ptr-spin .75s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
 
 /* ---------- boot splash ----------
    Painted straight from the HTML (before any script runs) so the first frame is

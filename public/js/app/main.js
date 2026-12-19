@@ -26,6 +26,7 @@ import { ShootDrawer } from './ui/shoot-drawer.js';
 import { ShootForm } from './ui/shoot-form.js';
 import { AccessView } from './ui/access-view.js';
 import { ProfileView } from './ui/profile-view.js';
+import { PullToRefresh } from './ui/pull-to-refresh.js';
 import { SiteTour } from './ui/tour.js';
 
 /** The destinations the filter bar applies to; the others hide it. */
@@ -87,6 +88,11 @@ class Application {
     this.access = new AccessView({ api: this.api, store: this.store, actions, confirm });
     this.profile = new ProfileView({ api: this.api, actions });
     this.dbStatus = new DatabaseStatus({ api: this.api, store: this.store });
+    this.pullToRefresh = new PullToRefresh({
+      onRefresh: async () => {
+        await Promise.all([this.dbStatus.poll(), this.dataChanged()]);
+      }
+    });
 
     /** view id → the object that knows how to load it */
     this.loaders = {
@@ -109,7 +115,7 @@ class Application {
     this.#applyThemeChrome(this.theme.current);
     $('#btn-theme').addEventListener('click', () => this.theme.toggle());
 
-    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile].forEach(
+    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.pullToRefresh].forEach(
       (component) => component.mount()
     );
 
