@@ -803,3 +803,140 @@ test('the shoot form blocks double-submits and keeps the same request key across
     else delete globalThis.window;
   }
 });
+
+test('pull-to-refresh damps drag distance and enforces the threshold', async () => {
+  const { pullDistance, shouldTriggerRefresh, PULL_THRESHOLD, PULL_MAX } = await load('ui/pull-to-refresh.js');
+
+  assert.equal(pullDistance(0), 0);
+  assert.equal(pullDistance(-40), 0);
+  assert.equal(pullDistance(Number.NaN), 0);
+  assert.equal(pullDistance(100), 55);
+  assert.equal(pullDistance(500), PULL_MAX, 'clamped to maximum travel');
+  assert.equal(shouldTriggerRefresh(80), false);
+  assert.equal(shouldTriggerRefresh(Math.ceil(PULL_THRESHOLD / 0.55)), true);
+});
+
+test('pull-to-refresh handles valid pulls, cancels swipes and guards concurrent refreshes', async () => {
+  const { PullToRefresh } = await load('ui/pull-to-refresh.js');
+
+  class FakeTarget {
+    listeners = new Map();
+    addEventListener(type, fn) { this.listeners.set(type, fn); }
+    removeEventListener(type) { this.listeners.delete(type); }
+    emit(type, event = {}) { this.listeners.get(type)?.(event); }
+  }
+  class ClassList {
+    values = new Set();
+    add(...cs) { cs.forEach((c) => this.values.add(c)); }
+    remove(...cs) { cs.forEach((c) => this.values.delete(c)); }
+    contains(c) { return this.values.has(c); }
+    toggle(c, force) {
+      const on = force === undefined ? !this.contains(c) : force;
+      if (on) this.add(c);
+      else this.remove(c);
+      return on;
+    }
+  }
+  const makeIndicator = () => {
+    const icon = { style: {} };
+    return {
+      style: {},
+      attrs: {},
+      classList: new ClassList(),
+      querySelector: () => icon,
+      setAttribute(name, val) { this.attrs[name] = val; }
+    };
+  };
+
+  let scrollTop = 0;
+  let blocked = false;
+  let refreshes = 0;
+  let resolveRefresh;
+  let shouldFail = false;
+
+  const target = new FakeTarget();
+  const indicator = makeIndicator();
+  const ptr = new PullToRefresh({
+    target,
+    element: indicator,
+    getScrollTop: () => scrollTop,
+    isBlocked: () => blocked,
+    minSpinMs: 0,
+    onRefresh: () => {
+      refreshes++;
+      return new Promise((resolve, reject) => {
+        resolveRefresh = () => (shouldFail ? reject(new Error('offline')) : resolve());
+      });
+    }
+  });
+  ptr.mount();
+
+  const touch = (x, y) => ({ touches: [{ clientX: x, clientY: y }], cancelable: true, prevented: false, preventDefault() { this.prevented = true; } });
+
+  // Horizontal swipe (e.g. calendar month change) must not trigger refresh
+  target.emit('touchstart', touch(100, 100));
+  const swipe = touch(180, 120);
+  target.emit('touchmove', swipe);
+  target.emit('touchend');
+  assert.equal(swipe.prevented, false);
+  assert.equal(refreshes, 0);
+
+  // Scrolled away from the top must not trigger refresh
+  scrollTop = 120;
+  target.emit('touchstart', touch(100, 100));
+  target.emit('touchmove', touch(100, 260));
+  target.emit('touchend');
+  assert.equal(refreshes, 0);
+  scrollTop = 0;
+
+  // Open overlay must block refresh
+  blocked = true;
+  target.emit('touchstart', touch(100, 100));
+  target.emit('touchmove', touch(100, 260));
+  target.emit('touchend');
+  assert.equal(refreshes, 0);
+  blocked = false;
+
+  // Short downward pull cancels without refreshing
+  target.emit('touchstart', touch(100, 100));
+  target.emit('touchmove', touch(100, 160));
+  target.emit('touchend');
+  assert.equal(refreshes, 0);
+  assert.equal(indicator.classList.contains('is-refreshing'), false);
+
+  // Full downward pull triggers refresh and ignores concurrent gestures
+  target.emit('touchstart', touch(100, 100));
+  const move = touch(104, 240);
+  target.emit('touchmove', move);
+  assert.equal(move.prevented, true);
+  assert.equal(indicator.classList.contains('is-ready'), true);
+  target.emit('touchend');
+  assert.equal(refreshes, 1);
+  assert.equal(indicator.classList.contains('is-refreshing'), true);
+
+  // Second pull while refreshing is ignored
+  target.emit('touchstart', touch(100, 100));
+  target.emit('touchmove', touch(100, 260));
+  target.emit('touchend');
+  assert.equal(refreshes, 1);
+
+  resolveRefresh();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(ptr.refreshing, false);
+  assert.equal(indicator.classList.contains('is-refreshing'), false);
+  assert.equal(indicator.style.transform, '');
+
+  // Failed refresh still clears state cleanly
+  shouldFail = true;
+  target.emit('touchstart', touch(100, 100));
+  target.emit('touchmove', touch(100, 250));
+  target.emit('touchend');
+  assert.equal(refreshes, 2);
+  resolveRefresh();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(ptr.refreshing, false);
+  assert.equal(indicator.classList.contains('is-refreshing'), false);
+
+  ptr.unmount();
+  assert.equal(target.listeners.size, 0);
+});
