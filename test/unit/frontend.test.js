@@ -1369,6 +1369,15 @@ test('swiping an entry left reveals Delete and deletes only after confirmation',
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const originalSetTimeout = globalThis.setTimeout;
 
+  const makeStyle = () => {
+    const props = new Map();
+    return {
+      setProperty: (k, v) => props.set(k, v),
+      getPropertyValue: (k) => props.get(k) || '',
+      removeProperty: (k) => props.delete(k)
+    };
+  };
+
   const makeEl = (tag) => {
     const classes = new Set();
     const listeners = new Map();
@@ -1379,7 +1388,7 @@ test('swiping an entry left reveals Delete and deletes only after confirmation',
       className: '',
       innerHTML: '',
       disabled: false,
-      style: {},
+      style: makeStyle(),
       dataset: {},
       parent: null,
       children: [],
@@ -1470,7 +1479,8 @@ test('swiping an entry left reveals Delete and deletes only after confirmation',
     });
     row.dispatch('touchend');
     assert.equal(prevented, true);
-    assert.equal(row.style.transform, 'translateX(-84px)');
+    assert.equal(row.style.getPropertyValue('--swipe-x'), '-84px');
+    assert.equal(row.style.getPropertyValue('--swipe-fade'), '1');
     assert.equal(body.children.length, 1);
     const deleteBtn = body.children[0];
     assert.equal(deleteBtn.style.top, '40px');
@@ -1487,6 +1497,8 @@ test('swiping an entry left reveals Delete and deletes only after confirmation',
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(deleted, []);
     assert.equal(body.children.length, 0);
+    assert.equal(row.style.getPropertyValue('--swipe-x'), '');
+    assert.equal(row.style.getPropertyValue('--swipe-fade'), '');
 
     // Swipe again and confirm -> deletes entry and refreshes data
     row.dispatch('touchstart', { touches: [{ clientX: 250, clientY: 50 }] });
