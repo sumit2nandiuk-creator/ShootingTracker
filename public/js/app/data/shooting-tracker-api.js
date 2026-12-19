@@ -140,6 +140,27 @@ export class ShootingTrackerApi {
     return this.client.delete('/api/calendar-feed', this.withViewing(''));
   }
 
+  /* ---- calendar import (iCloud / Google .ics URL pull) ---- */
+  getCalendarImport() {
+    return this.client.get('/api/calendar-import', this.withViewing(''));
+  }
+
+  saveCalendarImport(sourceUrl) {
+    return this.client.put('/api/calendar-import', { sourceUrl }, this.withViewing(''));
+  }
+
+  deleteCalendarImport() {
+    return this.client.delete('/api/calendar-import', this.withViewing(''));
+  }
+
+  previewCalendarImport(body = {}) {
+    return this.client.post('/api/calendar-import/preview', body, this.withViewing(''));
+  }
+
+  applyCalendarImport(body) {
+    return this.client.post('/api/calendar-import/apply', body, this.withViewing(''));
+  }
+
   /* ---- access ---- */
   listUsers() {
     return this.client.get('/api/users').then((data) => data.users || []);

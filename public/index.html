@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=53" />
+  <link rel="stylesheet" href="css/app.css?v=54" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -322,6 +322,40 @@
           </div>
         </div>
       </div>
+      <div class="card" id="calendar-import-card">
+        <div class="card-head">
+          <h3>Import from iPhone Calendar</h3>
+          <span class="pill" id="cal-import-status">Not set</span>
+        </div>
+        <p class="muted small cal-sync-desc" id="cal-import-desc">
+          Paste a dedicated iCloud "Shoots" Public Calendar link (or Google secret .ics URL). You preview every event before anything is saved.
+        </p>
+        <label class="viewing-label" for="cal-import-url">Calendar .ics / webcal URL</label>
+        <input id="cal-import-url" class="cal-sync-url" type="url" inputmode="url" autocomplete="off" placeholder="webcal://p123-caldav.icloud.com/..." aria-label="iCloud or Google Calendar URL" />
+        <div class="cal-import-row-controls">
+          <button id="btn-cal-import-save" class="btn" type="button">Save Link</button>
+          <select id="cal-import-range" class="viewing-select cal-import-range" aria-label="Date range to import">
+            <option value="recent30" selected>Last 30 days &amp; upcoming</option>
+            <option value="upcoming">Upcoming only</option>
+            <option value="all">All dates</option>
+          </select>
+        </div>
+        <div class="cal-sync-actions cal-import-actions">
+          <button id="btn-cal-import-pull" class="btn btn-primary" type="button">Pull from Calendar</button>
+        </div>
+        <div id="cal-import-saved-actions" class="cal-import-saved-footer" hidden>
+          <span class="muted small" id="cal-import-meta"></span>
+          <button id="btn-cal-import-disconnect" class="btn btn-ghost cal-import-disconnect" type="button">Disconnect</button>
+        </div>
+        <details class="cal-sync-guide cal-import-guide">
+          <summary>How to get your iPhone calendar link</summary>
+          <div class="cal-sync-steps">
+            <p><b>iPhone (recommended):</b> Open <b>Calendar → Calendars → Add Calendar</b> and name it <em>Shoots</em> (keeps personal events private). Tap <strong>ⓘ</strong> beside it → enable <b>Public Calendar</b> → <b>Share Link → Copy</b> → paste above.</p>
+            <p><b>Google Calendar:</b> Open <em>calendar.google.com</em> → Settings → your calendar → Integrate calendar → copy <b>Secret address in iCal format</b>.</p>
+            <p class="muted">New entries start at ₹0 so you can add expected income &amp; payments in the app. Re-pulling skips duplicates and never overwrites fees or payments.</p>
+          </div>
+        </details>
+      </div>
       <div class="card">
         <div class="card-head"><h3>Account</h3></div>
         <div class="profile-actions">
@@ -464,8 +498,30 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
   </button>
 
+  <!-- calendar import preview modal -->
+  <div class="modal-backdrop hidden" id="cal-import-modal">
+    <div class="modal cal-import-modal">
+      <div class="modal-head">
+        <h3>Preview Calendar Events</h3>
+        <button class="btn popup-close" data-close aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p class="muted small cal-import-summary" id="cal-import-summary">Loading…</p>
+      <div class="cal-import-select-bar">
+        <button class="btn btn-ghost" type="button" id="btn-cal-import-all">Select all</button>
+        <button class="btn btn-ghost" type="button" id="btn-cal-import-none">Clear</button>
+      </div>
+      <div class="cal-import-list" id="cal-import-list"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="button" id="btn-cal-import-apply" disabled>Import Selected</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=60"></script>
+  <script type="module" src="js/app/main.js?v=61"></script>
 </body>
 </html>

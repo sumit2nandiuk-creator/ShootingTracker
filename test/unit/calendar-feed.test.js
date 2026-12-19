@@ -249,28 +249,32 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   assert.ok(ensureCalls >= 6);
 });
 
-test('SchemaInitializer.inspect detects missing calendar_feeds table and sync columns for auto-migration', async () => {
+test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, and calendar_imports for auto-migration', async () => {
   const mk = (row) =>
     new SchemaInitializer({
       database: { query: async () => ({ rows: [row] }) }
     });
-  assert.deepEqual(await mk({ has_users: false, has_owner: 0, has_feeds: false, has_feed_sync: 0 }).inspect(), {
+  assert.deepEqual(await mk({ has_users: false, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false }).inspect(), {
     needed: true,
     reason: 'fresh'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 0, has_feeds: false, has_feed_sync: 0 }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false }).inspect(), {
     needed: true,
     reason: 'pre-per-user'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: false, has_feed_sync: 0 }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: false, has_feed_sync: 0, has_imports: false }).inspect(), {
     needed: true,
     reason: 'missing-calendar-feeds'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 0 }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 0, has_imports: false }).inspect(), {
     needed: true,
     reason: 'missing-calendar-feed-sync'
   });
-  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1 }).inspect(), {
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: false }).inspect(), {
+    needed: true,
+    reason: 'missing-calendar-imports'
+  });
+  assert.deepEqual(await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true }).inspect(), {
     needed: false,
     reason: 'current'
   });
