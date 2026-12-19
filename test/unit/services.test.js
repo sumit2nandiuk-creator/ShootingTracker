@@ -243,6 +243,7 @@ test('a coordinator with shoots cannot be deleted', async () => {
 test('the dashboard passes one identical, owner-scoped filter to every aggregate', async () => {
   const seen = [];
   const seenDays = [];
+  const seenMonthlyDays = [];
   const stub = (value) => async (filter, _limit, today) => {
     seen.push(filter);
     seenDays.push(today);
@@ -251,7 +252,12 @@ test('the dashboard passes one identical, owner-scoped filter to every aggregate
   const service = new DashboardService({
     analyticsRepository: {
       kpis: stub({ shoots: 3 }),
-      monthlyTotals: stub([]),
+      monthlyTotals: async (filter, today) => {
+        seen.push(filter);
+        seenDays.push(undefined);
+        seenMonthlyDays.push(today);
+        return [];
+      },
       totalsByCoordinator: stub([]),
       totalsByType: stub([]),
       countsByStatus: stub([]),
@@ -265,6 +271,7 @@ test('the dashboard passes one identical, owner-scoped filter to every aggregate
   assert.equal(seen.length, 7);
   assert.ok(seen.every((filter) => filter === seen[0]), 'the same filter instance is reused');
   assert.deepEqual(seen[0].criteria, { month: '2026-04', owner: '5' });
+  assert.deepEqual(seenMonthlyDays, ['2026-04-02']);
   assert.deepEqual(seenDays, [undefined, undefined, undefined, undefined, undefined, '2026-04-02', '2026-04-02']);
   assert.equal(validDateKey('2026-09-29'), '2026-09-29');
   assert.equal(validDateKey('2026-02-30'), undefined, 'invalid calendar days are discarded');

@@ -340,6 +340,13 @@ test('the earnings tile shows only the months that fit on a phone', async () => 
   assert.equal(visibleMonths(monthly, 0, 375).length, 12);
   assert.equal(visibleMonths(monthly, 60, 375).length, 3);
   assert.equal(visibleMonths([], 309, 375).length, 0);
+
+  // Future months after currentMonth are excluded while the current month stays
+  const upToDec = visibleMonths(monthly, 640, 1280, '2026-12');
+  assert.equal(upToDec.length, 10);
+  assert.equal(upToDec[0].ym, '2026-03');
+  assert.equal(upToDec[upToDec.length - 1].ym, '2026-12');
+  assert.deepEqual(visibleMonths([{ ym: '2027-01', paid: '2000' }], 640, 1280, '2026-12'), []);
 });
 
 test('the api client sends JSON, unwraps errors and reports 401 once', async () => {

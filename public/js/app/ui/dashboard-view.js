@@ -117,7 +117,13 @@ export class DashboardView {
     // clientWidth is the space the chart really has; a hidden dashboard
     // reports 0, so fall back to the screen minus the surrounding chrome.
     const chartWidth = wrap.clientWidth || Math.max(0, viewportWidth - CARD_CHROME_PX);
-    const months = visibleMonths(monthly, chartWidth, viewportWidth);
+    const currentMonth = dayKey(this.now()).slice(0, 7);
+    const months = visibleMonths(monthly, chartWidth, viewportWidth, currentMonth);
+    if (!months.length) {
+      wrap.innerHTML = '<div class="empty">No data for this filter</div>';
+      range.textContent = '';
+      return;
+    }
     const max = Math.max(...months.map((month) => month.fee), 1);
     const label = (ym) => {
       const [year, month] = ym.split('-').map(Number);
@@ -350,10 +356,14 @@ const CARD_CHROME_PX = 66;
  * @param {{ ym: string, paid: number|string }[]} monthly newest-first rows from `GET /api/dashboard`
  * @param {number} chartWidth usable pixels inside the chart card (0 when hidden)
  * @param {number} viewportWidth `window.innerWidth` at render time
+ * @param {string} [currentMonth] `YYYY-MM` cutoff so future months are omitted
  * @returns {{ ym: string, fee: number }[]} ascending, most recent last
  */
-export function visibleMonths(monthly, chartWidth, viewportWidth) {
-  const months = (monthly || []).slice(0, 12).reverse().map((row) => ({ ym: row.ym, fee: +row.paid }));
+export function visibleMonths(monthly, chartWidth, viewportWidth, currentMonth) {
+  const rows = currentMonth
+    ? (monthly || []).filter((row) => String(row.ym) <= currentMonth)
+    : (monthly || []);
+  const months = rows.slice(0, 12).reverse().map((row) => ({ ym: row.ym, fee: +row.paid }));
   if (viewportWidth > NARROW_SCREEN_PX || chartWidth <= 0) return months;
   const columns = Math.max(MIN_MONTH_COLUMNS, Math.floor((chartWidth + 3) / MONTH_COLUMN_PX));
   return months.slice(-Math.min(months.length, columns));

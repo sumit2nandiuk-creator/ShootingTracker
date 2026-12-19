@@ -29,4 +29,23 @@ test('dashboard date windows retain a server-side fallback when no local day is 
 
   await repository.upcoming(ShootFilter.empty());
   assert.match(database.calls[0].text, /b\.shoot_date >= CURRENT_DATE/);
+
+  await repository.monthlyTotals(ShootFilter.empty());
+  assert.match(
+    database.calls[1].text,
+    /b\.shoot_date < \(date_trunc\('month', CURRENT_DATE\) \+ interval '1 month'\)::date/
+  );
+});
+
+test('monthlyTotals excludes future months using the viewer-local day', async () => {
+  const database = new RecordingDatabase();
+  const repository = new AnalyticsRepository({ database });
+  const filter = ShootFilter.fromQuery({ owner: '9' });
+
+  await repository.monthlyTotals(filter, '2026-12-19');
+  assert.match(
+    database.calls[0].text,
+    /b\.shoot_date < \(date_trunc\('month', \$2::date\) \+ interval '1 month'\)::date/
+  );
+  assert.deepEqual(database.calls[0].params, ['9', '2026-12-19']);
 });
