@@ -1,5 +1,5 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
-import { dayKey, formatDate, formatMoney, formatMoneyShort, MONTH_SHORT } from '../core/format.js';
+import { dayKey, formatDateWithDay, formatMoney, formatMoneyShort, MONTH_SHORT } from '../core/format.js';
 import { STATUS_COLORS, STATUS_ORDER, appStatus, statusLabel } from '../domain/shoot-status.js';
 import { isWrapUpTime, outstandingAmount, zonedNow } from '../domain/wrap-up.js';
 
@@ -298,7 +298,7 @@ export class DashboardView {
       .map(
         (shoot) => `
       <tr data-id="${shoot.id}"${String(shoot.shoot_date).slice(0, 10) === today ? ' class="is-today"' : ''}>
-        <td class="td-mono td-date">${formatDate(shoot.shoot_date)}</td>
+        <td class="td-mono td-date">${formatDateWithDay(shoot.shoot_date)}</td>
         <td>${escapeHtml(shoot.title)}${reason ? `<span class="row-reason">${this.#reasonFor(shoot)}</span>` : ''}</td>
         <td class="td-actions">${this.#rowActions(shoot, alwaysActions)}</td>
       </tr>`
