@@ -506,7 +506,7 @@ export function lineChart(points, chartWidth = 420) {
     ${coords
       .map((p) => {
         const detail = p.detail || `${p.label} — ${formatMoney(p.value)}`;
-        const valText = p.value ? formatMoneyShort(p.value, { thousandDecimal: true }) : '';
+        const valText = p.value ? formatMoneyShort(p.value) : '';
         return `<g class="line-point" tabindex="0" role="button" aria-label="${escapeHtml(detail)}" data-lbl="${escapeHtml(p.label)}" data-val="${p.value}"${p.note ? ` data-note="${escapeHtml(p.note)}"` : ''}>
           <title>${escapeHtml(detail)}</title>
           <circle class="line-hit" cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="16"></circle>
