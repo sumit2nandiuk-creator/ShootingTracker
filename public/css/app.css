@@ -883,6 +883,10 @@ html.overlay-open, body.overlay-open { overflow: hidden; }
 .shoot-month .shoots-table { margin: 0; table-layout: auto; }
 .shoot-month .shoots-table th, .shoot-month .shoots-table td { padding: 10px 9px; }
 .shoot-month .shoots-table tbody tr:last-child td { border-bottom: 0; }
+.shoots-table tbody tr.is-today { background: var(--row-today); }
+.shoots-table tbody tr.is-today:hover { background: var(--row-today-hover); }
+.shoots-table tbody tr.is-today td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.shoots-table tbody tr.is-today .cell-date { color: var(--accent-strong); font-weight: 700; }
 /* on phones the fee itself carries the payment state: green = settled, red = due */
 .fee-bubble { display: inline-block; }
 /* the "+2d" span is the compact stand-in for "→ 24 Sep" that only phones need */
