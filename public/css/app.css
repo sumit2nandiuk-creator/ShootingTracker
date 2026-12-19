@@ -298,6 +298,18 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 }
 .bar:hover .bar-val, .bar-col:hover .bar-val { color: var(--text); }
 .bar-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.line-chart { display: block; width: 100%; height: 205px; overflow: visible; }
+.line-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.line-grid.is-base { stroke-dasharray: none; }
+.line-area { pointer-events: none; }
+.line-path { fill: none; stroke: var(--green); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.line-point { cursor: pointer; outline: none; }
+.line-hit { fill: transparent; }
+.line-dot { fill: var(--surface); stroke: var(--green); stroke-width: 2.5; transition: r .12s ease, fill .12s ease; }
+.line-point:hover .line-dot, .line-point:focus-visible .line-dot { fill: var(--green); r: 6; }
+.line-val { font-size: 9px; font-weight: 650; fill: var(--muted); letter-spacing: -.2px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.line-point:hover .line-val, .line-point:focus-visible .line-val { fill: var(--text); }
+.line-axis { font-size: 9.5px; fill: var(--muted); pointer-events: none; }
 .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 10px; justify-content: center; }
 .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
 
