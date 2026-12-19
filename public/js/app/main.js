@@ -15,6 +15,8 @@ import { ShootingTrackerApi } from './data/shooting-tracker-api.js';
 import { FilterCriteria } from './domain/filter-criteria.js';
 import { buildExportCsv, downloadText } from './domain/csv-export.js';
 import { buildExportIcs } from './domain/ics-export.js';
+import { buildSchedulePdf, downloadBytes, resolveScheduleRange } from './domain/schedule-pdf.js';
+import { dayKey, MONTH_SHORT } from './core/format.js';
 import { Toaster } from './ui/toaster.js';
 import { TabLoader } from './ui/tab-loader.js';
 import { ConfirmDialog } from './ui/confirm-dialog.js';
@@ -124,6 +126,9 @@ class Application {
     $$('.tab[data-view]').forEach((tab) => tab.addEventListener('click', () => this.setView(tab.dataset.view)));
     $('#btn-export').addEventListener('click', () => this.exportCsv());
     $('#btn-export-ics').addEventListener('click', () => this.exportIcs());
+    $$('.pdf-export-btn[data-pdf-period]').forEach((button) => {
+      button.addEventListener('click', () => this.exportSchedulePdf(button.dataset.pdfPeriod, button));
+    });
     $('#viewing-banner-back')?.addEventListener('click', () => this.#applyViewing(null));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !$('#confirm-modal').classList.contains('hidden')) return;
@@ -348,6 +353,7 @@ class Application {
   /** @param {boolean} reRead read the controls again (false when we just wrote them) */
   refresh(reRead = true) {
     if (reRead) this.store.update({ filters: this.filterBar.read() });
+    this.#syncPdfLabels();
     const load = this.loaders[this.store.get().view];
     if (!load) return Promise.resolve();
     return load().catch((error) => this.toaster.error(`${this.store.get().view}: ${error.message}`));
@@ -411,6 +417,69 @@ class Application {
     } catch (error) {
       this.toaster.error('Export failed: ' + error.message);
     }
+  }
+
+  /** Download a formatted A4 PDF schedule for the selected preset period. */
+  async exportSchedulePdf(period, button) {
+    if (button) button.disabled = true;
+    try {
+      const today = dayKey(new Date());
+      const filters = this.store.get().filters || FilterCriteria.empty();
+      const range = resolveScheduleRange(period, { today, selectedMonth: filters.month });
+
+      const params = new URLSearchParams();
+      if (range.from) params.set('from', range.from);
+      if (range.to) params.set('to', range.to);
+      for (const key of ['coordinator', 'client', 'status', 'paymentStatus', 'type', 'q']) {
+        if (filters[key]) params.set(key, filters[key]);
+      }
+
+      const rows = await this.api.listShoots(params.toString());
+      if (!rows.length) {
+        this.toaster.info(`No entries found for ${range.title.toLowerCase()}`);
+        return;
+      }
+
+      const filterSummary = this.#buildPdfFilterSummary(filters);
+      const pdfBytes = buildSchedulePdf(rows, { range, today, filterSummary });
+      downloadBytes(range.filename, pdfBytes, 'application/pdf');
+      this.toaster.success(`Downloaded ${range.title} PDF (${rows.length} ${rows.length === 1 ? 'entry' : 'entries'})`);
+    } catch (error) {
+      this.toaster.error('PDF export failed: ' + error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  #syncPdfLabels() {
+    const filters = this.store.get().filters || FilterCriteria.empty();
+    const today = dayKey(new Date());
+    const validMonth = /^\d{4}-\d{2}$/.test(filters.month) ? filters.month : today.slice(0, 7);
+    const [year, month] = validMonth.split('-').map(Number);
+
+    const monthNote = $('#pdf-sub-month');
+    if (monthNote && year && month) monthNote.textContent = `${MONTH_SHORT[month - 1]} ${year}`;
+    const yearNote = $('#pdf-sub-year');
+    if (yearNote && year) yearNote.textContent = String(year);
+
+    const scopeNote = $('#pdf-scope-note');
+    if (scopeNote) {
+      const hasNonMonthFilter = ['coordinator', 'client', 'status', 'paymentStatus', 'type', 'q'].some((k) => filters[k]);
+      scopeNote.textContent = hasNonMonthFilter ? 'Filtered A4 report' : 'Formatted A4 report';
+    }
+  }
+
+  #buildPdfFilterSummary(filters) {
+    const parts = [];
+    const pickLabel = (selector, fallback) =>
+      $(selector)?.selectedOptions?.[0]?.textContent?.trim() || fallback;
+    if (filters.coordinator) parts.push(`Coordinator: ${pickLabel('#f-coordinator', filters.coordinator)}`);
+    if (filters.client) parts.push(`Client: ${filters.client}`);
+    if (filters.status) parts.push(`Status: ${filters.status}`);
+    if (filters.paymentStatus) parts.push(`Payment: ${pickLabel('#f-payment', filters.paymentStatus)}`);
+    if (filters.type) parts.push(`Type: ${filters.type}`);
+    if (filters.q) parts.push(`Search: "${filters.q}"`);
+    return parts.join(' | ');
   }
 
   #earliestYear(rows) {

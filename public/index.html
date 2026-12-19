@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=47" />
+  <link rel="stylesheet" href="css/app.css?v=48" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -122,14 +122,46 @@
         </div>
       </div>
       <div class="grid-2">
-        <div class="card">
-          <div class="card-head"><h3>By Coordinator</h3></div>
-          <div id="list-coordinators"></div>
-        </div>
+      <div class="card">
+        <div class="card-head"><h3>By Coordinator</h3></div>
+        <div id="list-coordinators"></div>
+      </div>
       <div class="card">
         <div class="card-head"><h3>Income by Type</h3></div>
         <div id="list-types" class="type-chips"></div>
       </div>
+      </div>
+      <div class="card pdf-export-card">
+        <div class="card-head">
+          <h3>Download Schedule PDF</h3>
+          <span class="muted small" id="pdf-scope-note">Formatted A4 report</span>
+        </div>
+        <div class="pdf-export-grid" role="group" aria-label="Download schedule PDF">
+          <button type="button" class="pdf-export-btn" data-pdf-period="week">
+            <span class="pdf-export-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M7 14h4"/></svg></span>
+            <span class="pdf-export-text"><b>Weekly</b><span class="muted small">This week</span></span>
+          </button>
+          <button type="button" class="pdf-export-btn" data-pdf-period="next-week">
+            <span class="pdf-export-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M12 14h5m-2-2 2 2-2 2"/></svg></span>
+            <span class="pdf-export-text"><b>Next Week</b><span class="muted small">Mon – Sun</span></span>
+          </button>
+          <button type="button" class="pdf-export-btn" data-pdf-period="month">
+            <span class="pdf-export-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/></svg></span>
+            <span class="pdf-export-text"><b>Monthly</b><span class="muted small" id="pdf-sub-month">Current month</span></span>
+          </button>
+          <button type="button" class="pdf-export-btn" data-pdf-period="year">
+            <span class="pdf-export-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M7 16V9m5 7V5m5 11v-4"/></svg></span>
+            <span class="pdf-export-text"><b>Yearly</b><span class="muted small" id="pdf-sub-year">Full year</span></span>
+          </button>
+          <button type="button" class="pdf-export-btn" data-pdf-period="upcoming">
+            <span class="pdf-export-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+            <span class="pdf-export-text"><b>Next 30 Days</b><span class="muted small">Upcoming</span></span>
+          </button>
+          <button type="button" class="pdf-export-btn" data-pdf-period="all">
+            <span class="pdf-export-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 12v6m0 0-2.5-2.5M12 18l2.5-2.5"/></svg></span>
+            <span class="pdf-export-text"><b>All Time</b><span class="muted small">Full report</span></span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -357,6 +389,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=54"></script>
+  <script type="module" src="js/app/main.js?v=55"></script>
 </body>
 </html>

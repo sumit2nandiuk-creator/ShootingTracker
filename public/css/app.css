@@ -260,6 +260,33 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 .grid-2 > .chart-stack > .card { margin-bottom: 0; }
 @media (min-width: 900px) { .grid-2 > .donut-card { align-self: start; } }
 
+/* ---------- schedule PDF export ---------- */
+.pdf-export-card { margin-top: 14px; }
+.pdf-export-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 640px) { .pdf-export-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1100px) { .pdf-export-grid { grid-template-columns: repeat(6, 1fr); } }
+.pdf-export-btn {
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  padding: 11px 12px; border-radius: var(--radius-sm); cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+  font: inherit; transition: border-color .14s ease, background .14s ease, transform .12s ease, box-shadow .14s ease;
+}
+.pdf-export-btn:hover:not(:disabled), .pdf-export-btn:focus-visible:not(:disabled) {
+  border-color: var(--accent); background: var(--accent-soft); transform: translateY(-1px);
+  box-shadow: var(--shadow-sm); outline: none;
+}
+.pdf-export-btn:active:not(:disabled) { transform: translateY(0); }
+.pdf-export-btn:disabled { opacity: .55; cursor: progress; }
+.pdf-export-icon {
+  flex: none; width: 32px; height: 32px; border-radius: 9px;
+  display: grid; place-items: center;
+  background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent);
+}
+.pdf-export-icon svg { width: 16px; height: 16px; }
+.pdf-export-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pdf-export-text b { font-size: 13px; font-weight: 680; line-height: 1.2; white-space: nowrap; }
+.pdf-export-text .small { font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* ---------- KPIs ---------- */
 .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
 /* clickable tiles → open the matching filtered view in Shoots */

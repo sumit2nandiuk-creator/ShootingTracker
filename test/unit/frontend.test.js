@@ -1516,3 +1516,93 @@ test('swiping an entry left reveals Delete and deletes only after confirmation',
     else delete globalThis.document;
   }
 });
+
+test('schedule PDF presets resolve exact date ranges and filenames', async () => {
+  const { resolveScheduleRange, sanitizePdfText } = await load('domain/schedule-pdf.js');
+  // 2026-12-19 is a Saturday -> week runs Mon 2026-12-14 .. Sun 2026-12-20
+  const week = resolveScheduleRange('week', { today: '2026-12-19' });
+  assert.equal(week.from, '2026-12-14');
+  assert.equal(week.to, '2026-12-20');
+  assert.equal(week.filename, 'Income-Tracker-Weekly-2026-12-14.pdf');
+
+  const nextWeek = resolveScheduleRange('next-week', { today: '2026-12-19' });
+  assert.equal(nextWeek.from, '2026-12-21');
+  assert.equal(nextWeek.to, '2026-12-27');
+
+  const month = resolveScheduleRange('month', { today: '2026-12-19' });
+  assert.equal(month.from, '2026-12-01');
+  assert.equal(month.to, '2026-12-31');
+
+  const selectedMonth = resolveScheduleRange('month', { today: '2026-12-19', selectedMonth: '2026-02' });
+  assert.equal(selectedMonth.from, '2026-02-01');
+  assert.equal(selectedMonth.to, '2026-02-28');
+
+  const year = resolveScheduleRange('year', { today: '2026-12-19', selectedMonth: '2027-01' });
+  assert.equal(year.from, '2027-01-01');
+  assert.equal(year.to, '2027-12-31');
+
+  const upcoming = resolveScheduleRange('upcoming', { today: '2026-12-19' });
+  assert.equal(upcoming.from, '2026-12-19');
+  assert.equal(upcoming.to, '2027-01-17');
+
+  const all = resolveScheduleRange('all', { today: '2026-12-19' });
+  assert.equal(all.from, null);
+  assert.equal(all.to, null);
+
+  assert.equal(sanitizePdfText('Fee ₹3,500 — “Shoot” → Done 🎬'), 'Fee Rs. 3,500 - "Shoot" -> Done');
+});
+
+test('buildSchedulePdf creates valid multi-page PDF 1.4 bytes with exact xref offsets', async () => {
+  const { buildSchedulePdf, resolveScheduleRange } = await load('domain/schedule-pdf.js');
+  const rows = Array.from({ length: 34 }, (_, idx) => {
+    const month = idx < 17 ? '11' : '12';
+    const day = String((idx % 17) + 1).padStart(2, '0');
+    const paid = idx % 3 === 0 ? 5000 : idx % 3 === 1 ? 2000 : 0;
+    return {
+      id: idx + 1,
+      title: `Brand Shoot #${idx + 1} (Studio & Outdoor)`,
+      client_name: 'Acme Studio',
+      shoot_type: 'TVC Ad',
+      venue: 'Salt Lake',
+      shoot_date: `2026-${month}-${day}`,
+      end_date: idx === 5 ? '2026-11-08' : null,
+      start_time: idx % 2 === 0 ? '09:30:00' : null,
+      coordinator: idx % 2 === 0 ? 'Simanta da' : 'Riju da',
+      fee: 5000,
+      paid_amount: paid,
+      payment_status: paid >= 5000 ? 'paid' : paid > 0 ? 'partial' : 'unpaid',
+      status: idx < 17 ? 'completed' : 'planned'
+    };
+  });
+
+  const range = resolveScheduleRange('year', { today: '2026-12-17' });
+  const bytes = buildSchedulePdf(rows, {
+    range,
+    today: '2026-12-17',
+    filterSummary: 'Coordinator: Simanta da'
+  });
+
+  assert.ok(bytes instanceof Uint8Array);
+  const text = Buffer.from(bytes).toString('latin1');
+  assert.match(text, /^%PDF-1\.4\n/);
+  assert.match(text, /%%EOF\n$/);
+  assert.match(text, /YEARLY|Yearly Schedule/);
+  assert.match(text, /NOVEMBER 2026/);
+  assert.match(text, /DECEMBER 2026/);
+  assert.match(text, /Filtered by: Coordinator: Simanta da/);
+  assert.match(text, /Rs\. 1,70,000/);
+  assert.match(text, /Page 1 of 2/);
+  assert.match(text, /Page 2 of 2/);
+  assert.doesNotMatch(text, /NaN/);
+
+  // Verify every object offset listed in xref points exactly to its `N 0 obj` header
+  const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)[1]);
+  const xrefSection = text.slice(startxref);
+  const lines = xrefSection.split('\n');
+  const count = Number(lines[1].split(' ')[1]);
+  assert.ok(count >= 9); // catalog + pages + 2 fonts + 2 pages * 2 objs + free entry
+  for (let i = 1; i < count; i += 1) {
+    const offset = Number(lines[2 + i].slice(0, 10));
+    assert.equal(text.slice(offset, offset + `${i} 0 obj`.length), `${i} 0 obj`, `bad xref offset for obj ${i}`);
+  }
+});
