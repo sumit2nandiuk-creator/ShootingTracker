@@ -118,6 +118,16 @@ CREATE TABLE IF NOT EXISTS calendar_feeds (
 CREATE UNIQUE INDEX IF NOT EXISTS calendar_feeds_token_uq
   ON calendar_feeds (token);
 
+-- ---------- calendar imports (pull events from iCloud / Google .ics URL) ----------
+CREATE TABLE IF NOT EXISTS calendar_imports (
+  owner_id       INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+  source_url     TEXT NOT NULL,
+  last_synced_at TIMESTAMPTZ,
+  last_summary   JSONB,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- ---------- convergence: databases created before per-user data ----------
 -- Everything above is skipped on a database that already has the tables;
 -- these idempotent statements bring an older database up to the same shape.

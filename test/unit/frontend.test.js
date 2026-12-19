@@ -748,6 +748,7 @@ test('the API facade maps calendar subscription feed calls with viewing scope', 
   const client = {
     get: (path, query) => calls.push(['GET', path, query]),
     post: (path, body, query) => calls.push(['POST', path, body, query]),
+    put: (path, body, query) => calls.push(['PUT', path, body, query]),
     patch: (path, body, query) => calls.push(['PATCH', path, body, query]),
     delete: (path, query) => calls.push(['DELETE', path, query])
   };
@@ -758,12 +759,38 @@ test('the API facade maps calendar subscription feed calls with viewing scope', 
   api.enableOrResetCalendarFeed({ includePrivate: false });
   api.updateCalendarFeed({ includePrivate: true });
   api.revokeCalendarFeed();
+  api.getCalendarImport();
+  api.saveCalendarImport('webcal://p123-caldav.icloud.com/published/2/abc');
+  api.previewCalendarImport({ fromDate: '2026-12-01' });
+  api.applyCalendarImport({ selectedUids: ['u1'], fromDate: '2026-12-01' });
+  api.deleteCalendarImport();
   assert.deepEqual(calls, [
     ['GET', '/api/calendar-feed', 'viewingAs=member%40example.com'],
     ['POST', '/api/calendar-feed', { includePrivate: false }, 'viewingAs=member%40example.com'],
     ['PATCH', '/api/calendar-feed', { includePrivate: true }, 'viewingAs=member%40example.com'],
-    ['DELETE', '/api/calendar-feed', 'viewingAs=member%40example.com']
+    ['DELETE', '/api/calendar-feed', 'viewingAs=member%40example.com'],
+    ['GET', '/api/calendar-import', 'viewingAs=member%40example.com'],
+    ['PUT', '/api/calendar-import', { sourceUrl: 'webcal://p123-caldav.icloud.com/published/2/abc' }, 'viewingAs=member%40example.com'],
+    ['POST', '/api/calendar-import/preview', { fromDate: '2026-12-01' }, 'viewingAs=member%40example.com'],
+    ['POST', '/api/calendar-import/apply', { selectedUids: ['u1'], fromDate: '2026-12-01' }, 'viewingAs=member%40example.com'],
+    ['DELETE', '/api/calendar-import', 'viewingAs=member%40example.com']
   ]);
+});
+
+test('CalendarImportCard formats date ranges and event schedules cleanly', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const now = new Date('2026-12-19T12:00:00Z');
+  assert.equal(CalendarImportCard.fromDateForRange('all', now), null);
+  assert.equal(CalendarImportCard.fromDateForRange('upcoming', now), '2026-12-19');
+  assert.equal(CalendarImportCard.fromDateForRange('recent30', now), '2026-11-19');
+  assert.equal(
+    CalendarImportCard.formatEventWhen({ shoot_date: '2026-12-24', end_date: '2026-12-25' }),
+    '24-12-26 → 25-12-26 · All day'
+  );
+  assert.equal(
+    CalendarImportCard.formatEventWhen({ shoot_date: '2026-12-25', start_time: '09:00', end_time: '12:30' }),
+    '25-12-26 · 09:00–12:30'
+  );
 });
 
 test('the event bus supports unsubscription', async () => {

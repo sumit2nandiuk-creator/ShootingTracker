@@ -1,0 +1,277 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  calendarDedupeHash,
+  isPrivateIpAddress,
+  normalizeCalendarSourceUrl,
+  parseIcsCalendar
+} = require('../../server/domain/ics-parser');
+const { CalendarImportService } = require('../../server/services/calendar-import-service');
+const { DataScope } = require('../../server/domain/data-scope');
+const { ValidationError } = require('../../server/core/errors');
+
+test('normalizeCalendarSourceUrl converts webcal:// to https:// and blocks unsafe or looping URLs', () => {
+  assert.equal(
+    normalizeCalendarSourceUrl('webcal://p123-caldav.icloud.com/published/2/abc123'),
+    'https://p123-caldav.icloud.com/published/2/abc123'
+  );
+  assert.equal(
+    normalizeCalendarSourceUrl('webcals://calendar.google.com/calendar/ical/x/basic.ics'),
+    'https://calendar.google.com/calendar/ical/x/basic.ics'
+  );
+  assert.throws(() => normalizeCalendarSourceUrl('http://example.com/cal.ics'), /https:\/\/ or webcal:\/\//);
+  assert.throws(() => normalizeCalendarSourceUrl('https://localhost/cal.ics'), /Local or private/);
+  assert.throws(() => normalizeCalendarSourceUrl('https://127.0.0.1/cal.ics'), /Private IP/);
+  assert.throws(() => normalizeCalendarSourceUrl('https://192.168.1.5/cal.ics'), /Private IP/);
+  assert.throws(
+    () => normalizeCalendarSourceUrl('https://app.example.com/api/calendar/token123.ics', { selfHosts: ['app.example.com'] }),
+    /Income Tracker sync link/
+  );
+  assert.throws(() => normalizeCalendarSourceUrl('https://user:pass@icloud.com/a.ics'), /credentials/);
+});
+
+test('isPrivateIpAddress rejects loopback, RFC1918, link-local, CGNAT, and IPv6 private ranges', () => {
+  for (const ip of ['127.0.0.1', '10.0.0.5', '172.16.0.1', '192.168.0.10', '169.254.169.254', '100.64.0.1', '::1', 'fe80::1', 'fc00::1', '::ffff:127.0.0.1']) {
+    assert.equal(isPrivateIpAddress(ip), true, `expected ${ip} to be private`);
+  }
+  for (const ip of ['17.57.144.8', '142.250.195.46', '2606:2800:220:1:248:1893:25c8:1946']) {
+    assert.equal(isPrivateIpAddress(ip), false, `expected ${ip} to be public`);
+  }
+});
+
+test('parseIcsCalendar parses iCloud/Google folded lines, UTC->IST times, all-day exclusive ends, and skips cancelled & self events', () => {
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Apple Inc.//iOS 18//EN',
+    'BEGIN:VEVENT',
+    'UID:apple-evt-1@icloud.com',
+    'DTSTART;VALUE=DATE:20261224',
+    'DTEND;VALUE=DATE:20261226',
+    'SUMMARY:Pre-Wedding Shoot — Ananya & Kabir',
+    'LOCATION:Victoria Memorial\\, Kolkata',
+    'DESCRIPTION:Morning golden hour\\nBring 85mm',
+    '  and spare batteries',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:utc-evt-2@google.com',
+    'DTSTART:20261225T033000Z',
+    'DTEND:20261225T070000Z',
+    'SUMMARY:Reception',
+    'SEQUENCE:2',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:cancelled-3@icloud.com',
+    'DTSTART;VALUE=DATE:20261228',
+    'SUMMARY:Cancelled Booking',
+    'STATUS:CANCELLED',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:42@shootingtracker',
+    'DTSTART;VALUE=DATE:20261229',
+    'SUMMARY:Own Exported Shoot',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const parsed = parseIcsCalendar(ics);
+  assert.equal(parsed.events.length, 2);
+  assert.equal(parsed.cancelledCount, 1);
+  assert.equal(parsed.selfSkippedCount, 1);
+
+  const [allDay, timed] = parsed.events;
+  assert.equal(allDay.shoot_date, '2026-12-24');
+  assert.equal(allDay.end_date, '2026-12-25'); // exclusive 26th → inclusive 25th
+  assert.equal(allDay.start_time, null);
+  assert.equal(allDay.venue, 'Victoria Memorial, Kolkata');
+  assert.equal(allDay.notes, 'Morning golden hour\nBring 85mm and spare batteries');
+
+  assert.equal(timed.shoot_date, '2026-12-25');
+  assert.equal(timed.start_time, '09:00'); // 03:30 UTC → 09:00 IST
+  assert.equal(timed.end_time, '12:30'); // 07:00 UTC → 12:30 IST
+  assert.equal(timed.sequence, 2);
+});
+
+test('CalendarImportService previews new/updated/possible-duplicate events and applies without overwriting money fields', async () => {
+  const saved = new Map();
+  const shoots = [
+    {
+      id: 101,
+      title: 'Haldi Ceremony',
+      shoot_date: '2026-12-20',
+      end_date: null,
+      start_time: '10:00',
+      end_time: '13:00',
+      venue: 'Old Hall',
+      notes: 'Keep fee',
+      fee: 25000,
+      status: 'planned',
+      owner_id: 1,
+      dedupe_hash: calendarDedupeHash(1, 'uid-haldi'),
+      extra: { ical_uid: 'uid-haldi', ical_source: 'calendar_url', ical_sequence: 0 }
+    },
+    {
+      id: 102,
+      title: 'Portfolio Shoot',
+      shoot_date: '2026-12-22',
+      end_date: null,
+      start_time: null,
+      end_time: null,
+      venue: 'Studio',
+      notes: null,
+      fee: 12000,
+      status: 'planned',
+      owner_id: 1,
+      dedupe_hash: null,
+      extra: {}
+    }
+  ];
+  let nextId = 200;
+
+  const icsBody = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:uid-haldi',
+    'DTSTART;TZID=Asia/Kolkata:20261220T100000',
+    'DTEND;TZID=Asia/Kolkata:20261220T130000',
+    'SUMMARY:Haldi Ceremony',
+    'LOCATION:ITC Royal Bengal',
+    'DESCRIPTION:Keep fee',
+    'SEQUENCE:3',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:uid-portfolio-dup',
+    'DTSTART;VALUE=DATE:20261222',
+    'SUMMARY:Portfolio Shoot',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:uid-brand-new',
+    'DTSTART;TZID=Asia/Kolkata:20261230T140000',
+    'DTEND;TZID=Asia/Kolkata:20261230T180000',
+    'SUMMARY:Fashion Lookbook',
+    'LOCATION:Park Street',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const service = new CalendarImportService({
+    calendarImportRepository: {
+      findByOwnerId: async (ownerId) => saved.get(ownerId) || null,
+      upsertSource: async (ownerId, { sourceUrl }) => {
+        const row = { owner_id: ownerId, source_url: sourceUrl, last_synced_at: null, last_summary: null };
+        saved.set(ownerId, row);
+        return row;
+      },
+      recordSync: async (ownerId, { summary }) => {
+        const prev = saved.get(ownerId);
+        const row = { ...prev, last_synced_at: '2026-12-19T19:00:00Z', last_summary: summary };
+        saved.set(ownerId, row);
+        return row;
+      },
+      deleteByOwnerId: async (ownerId) => saved.delete(ownerId)
+    },
+    shootRepository: {
+      findForCalendarCompare: async () => shoots,
+      insertCalendarShoot: async (record) => {
+        const id = nextId++;
+        shoots.push({ id, fee: 0, status: 'planned', ...record });
+        return id;
+      },
+      updateCalendarShoot: async (id, ownerId, fields) => {
+        const target = shoots.find((s) => s.id === id && s.owner_id === ownerId);
+        if (!target) return false;
+        Object.assign(target, {
+          title: fields.title,
+          shoot_date: fields.shoot_date,
+          end_date: fields.end_date,
+          start_time: fields.start_time,
+          end_time: fields.end_time,
+          venue: fields.venue,
+          notes: fields.notes,
+          extra: { ...(target.extra || {}), ...fields.extraPatch }
+        });
+        return true;
+      }
+    },
+    schemaInitializer: { ensureApplied: async () => {} },
+    lookupImpl: async () => [{ address: '17.57.144.8' }],
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'text/calendar' },
+      text: async () => icsBody
+    })
+  });
+
+  const scope = DataScope.forSelf(1);
+  const stored = await service.saveSource(scope, {
+    sourceUrl: 'webcal://p123-caldav.icloud.com/published/2/abc123'
+  });
+  assert.equal(stored.configured, true);
+  assert.equal(stored.sourceUrl, 'https://p123-caldav.icloud.com/published/2/abc123');
+
+  const preview = await service.preview(scope, { fromDate: '2026-12-01' });
+  assert.equal(preview.counts.new, 2);
+  assert.equal(preview.counts.updated, 1);
+  const haldi = preview.events.find((e) => e.uid === 'uid-haldi');
+  assert.equal(haldi.status, 'updated');
+  assert.deepEqual(haldi.changedFields, ['Venue']);
+  const dup = preview.events.find((e) => e.uid === 'uid-portfolio-dup');
+  assert.equal(dup.possibleDuplicate, true);
+
+  // Apply only Haldi update + Fashion Lookbook (leave possible duplicate out)
+  const applied = await service.apply(scope, { selectedUids: ['uid-haldi', 'uid-brand-new'], fromDate: '2026-12-01' });
+  assert.equal(applied.added, 1);
+  assert.equal(applied.updated, 1);
+  assert.equal(applied.lastSummary.added, 1);
+
+  const haldiAfter = shoots.find((s) => s.id === 101);
+  assert.equal(haldiAfter.venue, 'ITC Royal Bengal');
+  assert.equal(haldiAfter.fee, 25000); // untouched!
+
+  const added = shoots.find((s) => s.title === 'Fashion Lookbook');
+  assert.ok(added);
+  assert.equal(added.fee, 0);
+  assert.equal(added.venue, 'Park Street');
+
+  // Re-preview sees Haldi + Fashion Lookbook as unchanged
+  const afterPreview = await service.preview(scope, { fromDate: '2026-12-01' });
+  assert.equal(afterPreview.counts.unchanged, 2);
+  assert.equal(afterPreview.counts.new, 1); // only the unselected dup
+
+  // Disconnect keeps shoots intact
+  const disconnected = await service.disconnect(scope);
+  assert.equal(disconnected.configured, false);
+  assert.equal(shoots.length, 3);
+});
+
+test('CalendarImportService blocks private DNS resolution and redirect targets', async () => {
+  const makeService = (overrides) =>
+    new CalendarImportService({
+      calendarImportRepository: { findByOwnerId: async () => ({ source_url: 'https://public.example.com/cal.ics' }) },
+      shootRepository: { findForCalendarCompare: async () => [] },
+      schemaInitializer: { ensureApplied: async () => {} },
+      ...overrides
+    });
+
+  const privDns = makeService({
+    lookupImpl: async () => [{ address: '169.254.169.254' }],
+    fetchImpl: async () => {
+      throw new Error('fetch should not be called');
+    }
+  });
+  await assert.rejects(() => privDns.preview(DataScope.forSelf(1)), ValidationError);
+
+  const redirectToLocal = makeService({
+    lookupImpl: async () => [{ address: '17.57.144.8' }],
+    fetchImpl: async () => ({
+      status: 302,
+      ok: false,
+      headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://127.0.0.1/secret' : null) }
+    })
+  });
+  await assert.rejects(() => redirectToLocal.preview(DataScope.forSelf(1)), ValidationError);
+});

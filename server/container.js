@@ -25,6 +25,7 @@ const { AnalyticsRepository } = require('./repositories/analytics-repository');
 const { MetadataRepository } = require('./repositories/metadata-repository');
 const { UserRepository } = require('./repositories/user-repository');
 const { CalendarFeedRepository } = require('./repositories/calendar-feed-repository');
+const { CalendarImportRepository } = require('./repositories/calendar-import-repository');
 
 const { SheetParser } = require('./import/sheet-parser');
 
@@ -45,6 +46,7 @@ const { ShootImporter } = require('./services/shoot-importer');
 const { ImportService } = require('./services/import-service');
 const { ExportService } = require('./services/export-service');
 const { CalendarFeedService } = require('./services/calendar-feed-service');
+const { CalendarImportService } = require('./services/calendar-import-service');
 
 /**
  * @param {{ config: object, logger?: object, database?: object }} deps
@@ -74,7 +76,8 @@ function createContainer({ config, logger, database }) {
     analyticsRepository: new AnalyticsRepository({ database: db }),
     metadataRepository: new MetadataRepository({ database: db }),
     userRepository: new UserRepository({ database: db }),
-    calendarFeedRepository: new CalendarFeedRepository({ database: db })
+    calendarFeedRepository: new CalendarFeedRepository({ database: db }),
+    calendarImportRepository: new CalendarImportRepository({ database: db })
   };
 
   const userDirectory = new UserDirectory({
@@ -132,6 +135,11 @@ function createContainer({ config, logger, database }) {
     exportService: new ExportService(repositories),
     calendarFeedService: new CalendarFeedService({
       calendarFeedRepository: repositories.calendarFeedRepository,
+      shootRepository: repositories.shootRepository,
+      schemaInitializer
+    }),
+    calendarImportService: new CalendarImportService({
+      calendarImportRepository: repositories.calendarImportRepository,
       shootRepository: repositories.shootRepository,
       schemaInitializer
     })

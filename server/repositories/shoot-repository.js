@@ -177,6 +177,84 @@ class ShootRepository {
   }
 
   /**
+   * Load an owner's shoots for matching inbound calendar events (both exact
+   * calendar UID matches and manual date+title duplicate hints).
+   *
+   * @param {number} ownerId
+   * @returns {Promise<object[]>}
+   */
+  async findForCalendarCompare(ownerId) {
+    const result = await this.database.query(
+      `SELECT id, title, shoot_date, end_date, start_time, end_time, venue, notes, status, fee, dedupe_hash, extra
+       FROM shoots
+       WHERE owner_id = $1`,
+      [Number(ownerId)]
+    );
+    return result.rows;
+  }
+
+  /**
+   * Insert a new shoot imported from an external `.ics` calendar URL.
+   *
+   * @returns {Promise<number|null>}
+   */
+  async insertCalendarShoot(record, executor = this.database) {
+    const result = await executor.query(
+      `INSERT INTO shoots (title, shoot_date, end_date, start_time, end_time,
+                           venue, notes, fee, status, owner_id, extra, dedupe_hash)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,0,'planned',$8,$9::jsonb,$10)
+       ON CONFLICT (dedupe_hash) DO NOTHING
+       RETURNING id`,
+      [
+        record.title,
+        record.shoot_date,
+        record.end_date || null,
+        record.start_time || null,
+        record.end_time || null,
+        record.venue || null,
+        record.notes || null,
+        Number(record.owner_id),
+        JSON.stringify(record.extra || {}),
+        record.dedupe_hash
+      ]
+    );
+    return result.rows.length ? result.rows[0].id : null;
+  }
+
+  /**
+   * Update ONLY calendar-owned fields on an already-linked shoot — never touches
+   * fee, payments, coordinator, client name, or status.
+   */
+  async updateCalendarShoot(id, ownerId, fields, executor = this.database) {
+    const result = await executor.query(
+      `UPDATE shoots
+       SET title = $3,
+           shoot_date = $4,
+           end_date = $5,
+           start_time = $6,
+           end_time = $7,
+           venue = $8,
+           notes = $9,
+           extra = COALESCE(extra, '{}'::jsonb) || $10::jsonb
+       WHERE id = $1 AND owner_id = $2
+       RETURNING id`,
+      [
+        Number(id),
+        Number(ownerId),
+        fields.title,
+        fields.shoot_date,
+        fields.end_date || null,
+        fields.start_time || null,
+        fields.end_time || null,
+        fields.venue || null,
+        fields.notes || null,
+        JSON.stringify(fields.extraPatch || {})
+      ]
+    );
+    return result.rowCount > 0;
+  }
+
+  /**
    * Insert an imported row, skipping rows already present (same dedupe hash).
    *
    * @returns {Promise<number|null>} the new id, or null when skipped as duplicate

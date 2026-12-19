@@ -1271,6 +1271,68 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
   .cal-sync-actions { grid-template-columns: 1fr; }
 }
 
+/* inbound calendar URL import card + preview modal */
+.cal-import-row-controls {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+}
+.cal-import-range { padding-top: 9px; padding-bottom: 9px; font-size: 13px; }
+.cal-import-actions { grid-template-columns: 1fr; margin-top: 8px; }
+.cal-import-saved-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cal-import-disconnect { padding: 4px 8px; font-size: 12px; color: var(--red); }
+.cal-import-guide { margin-top: 12px; margin-bottom: 0; }
+.cal-import-summary { margin: 0 0 8px; line-height: 1.45; }
+.cal-import-select-bar { display: flex; gap: 6px; margin-bottom: 8px; }
+.cal-import-select-bar .btn { padding: 4px 10px; font-size: 12px; }
+.cal-import-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.cal-import-empty { margin: 16px 0; text-align: center; }
+.cal-import-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.cal-import-row .pdf-check { margin: 2px 0 0; }
+.cal-import-row-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.cal-import-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cal-import-row-top b { font-size: 13px; color: var(--text); word-break: break-word; }
+.cal-import-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--pill);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cal-import-badge.new { color: var(--green); background: var(--green-soft); border: 1px solid var(--green-line); }
+.cal-import-badge.update { color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.cal-import-badge.warn { color: var(--amber); background: var(--amber-soft); border: 1px solid rgba(180, 83, 9, .3); }
+
 /* ============ first-login tour ============
    A dark scrim with a cut-out spotlight over the described element and a card
    beside it. Positioning is set inline by ui/tour.js; these are the materials. */

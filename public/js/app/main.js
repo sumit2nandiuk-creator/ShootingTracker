@@ -36,6 +36,7 @@ import { ShootDrawer } from './ui/shoot-drawer.js';
 import { ShootForm } from './ui/shoot-form.js';
 import { AccessView } from './ui/access-view.js';
 import { ProfileView } from './ui/profile-view.js';
+import { CalendarImportCard } from './ui/calendar-import-card.js';
 import { PullToRefresh } from './ui/pull-to-refresh.js';
 import { SiteTour } from './ui/tour.js';
 
@@ -105,6 +106,7 @@ class Application {
     this.shootForm = new ShootForm({ api: this.api, actions });
     this.access = new AccessView({ api: this.api, store: this.store, actions, confirm });
     this.profile = new ProfileView({ api: this.api, actions, confirm });
+    this.calendarImport = new CalendarImportCard({ api: this.api, actions, confirm });
     this.dbStatus = new DatabaseStatus({ api: this.api, store: this.store });
     this.pullToRefresh = new PullToRefresh({
       onRefresh: async () => {
@@ -120,7 +122,8 @@ class Application {
       profile: async () => {
         const { user, users, viewingAs } = this.store.get();
         this.profile.render(user, users, viewingAs);
-        await this.profile.loadCalendarFeed();
+        this.calendarImport.renderContext(user, users, viewingAs);
+        await Promise.all([this.profile.loadCalendarFeed(), this.calendarImport.load()]);
       }
     };
   }
@@ -134,7 +137,7 @@ class Application {
     this.#applyThemeChrome(this.theme.current);
     $('#btn-theme').addEventListener('click', () => this.theme.toggle());
 
-    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.pullToRefresh].forEach(
+    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.calendarImport, this.pullToRefresh].forEach(
       (component) => component.mount()
     );
 
@@ -148,6 +151,7 @@ class Application {
       this.shootForm.close();
       this.drawer.close();
       this.access.close();
+      this.calendarImport.closePreview();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
