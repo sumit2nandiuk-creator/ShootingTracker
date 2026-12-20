@@ -52,6 +52,17 @@ export function formatLongDateWithDay(value) {
   return `${day} ${MONTH_SHORT[month - 1]} ${year} (${weekday})`;
 }
 
+/** `2026-12-30` → `30/12 (Wed)` using UTC day math so the weekday never shifts. */
+export function formatDayMonthWithDay(value) {
+  if (!value) return '—';
+  const [year, month, day] = String(value).slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return String(value);
+  const dd = String(day).padStart(2, '0');
+  const mm = String(month).padStart(2, '0');
+  const weekday = DAY_SHORT[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return `${dd}/${mm} (${weekday})`;
+}
+
 /** `2026-12-19` → `19-12-26 (Sat)` using UTC day math so the weekday never shifts. */
 export function formatDateWithDay(value) {
   if (!value) return '—';

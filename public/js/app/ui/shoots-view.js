@@ -1,5 +1,5 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
-import { dayKey, formatDate, formatMoney, formatMonth, formatShortDate, daySpan } from '../core/format.js';
+import { dayKey, formatDate, formatDayMonthWithDay, formatMoney, formatMonth, daySpan } from '../core/format.js';
 import { paymentLabel, statusPill } from '../domain/shoot-status.js';
 import { animateDisclosure } from '../core/motion.js';
 
@@ -311,10 +311,11 @@ function shootRow(shoot, todayKey) {
   const fullDate = multiDay
     ? `${formatDate(shoot.shoot_date)} → ${formatDate(shoot.end_date)}`
     : formatDate(shoot.shoot_date);
+  const shortDate = formatDayMonthWithDay(shoot.shoot_date);
 
   return `
           <tr${isToday ? ' class="is-today" aria-current="date"' : ''} data-id="${shoot.id}" title="${escapeHtml(fullDate)}">
-            <td class="td-mono cell-date"><span class="d-full">${formatDate(shoot.shoot_date)}</span><span class="d-short">${escapeHtml(formatShortDate(shoot.shoot_date))}</span>${multiDay ? `<span class="cell-range"> → ${formatDate(shoot.end_date)}</span>` : ''}${span > 1 ? `<span class="cell-days" title="${span}-day entry">+${span - 1}d</span>` : ''}</td>
+            <td class="td-mono cell-date"><span class="d-full">${escapeHtml(shortDate)}</span><span class="d-short">${escapeHtml(shortDate)}</span>${multiDay ? `<span class="cell-range"> → ${escapeHtml(formatDayMonthWithDay(shoot.end_date))}</span>` : ''}${span > 1 ? `<span class="cell-days" title="${span}-day entry">+${span - 1}d</span>` : ''}</td>
             <td class="cell-title">${escapeHtml(shoot.title)}</td>
             <td class="cell-coord">${escapeHtml(shoot.coordinator || '—')}</td>
             <td class="num td-mono">
