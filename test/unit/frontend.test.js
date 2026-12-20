@@ -810,6 +810,20 @@ test('CalendarImportCard formats date ranges and event schedules cleanly', async
   assert.deepEqual(CalendarImportCard.parseOverrideFee('₹5,500.50'), { ok: true, value: 5500.5 });
   assert.equal(CalendarImportCard.parseOverrideFee('-50').ok, false);
   assert.equal(CalendarImportCard.parseOverrideFee('abc').ok, false);
+  assert.equal(CalendarImportCard.formatSameDateNote([]), '');
+  assert.equal(
+    CalendarImportCard.formatSameDateNote([
+      { title: 'Wedding Shoot', start_time: '11:00', end_time: '14:00', venue: 'Salt Lake', fee: 12000 }
+    ]),
+    'Also on this date in app: “Wedding Shoot” (11:00–14:00 · Salt Lake · ₹12,000)'
+  );
+  assert.equal(
+    CalendarImportCard.formatSameDateNote([
+      { title: 'Morning Event', start_time: '09:00', venue: 'Studio A', fee: 0 },
+      { title: 'Festival', start_time: null, venue: 'Park Street', fee: 0 }
+    ]),
+    'Also on this date in app (2): “Morning Event” (09:00 · Studio A); “Festival” (All day · Park Street)'
+  );
 });
 
 test('the event bus supports unsubscription', async () => {
