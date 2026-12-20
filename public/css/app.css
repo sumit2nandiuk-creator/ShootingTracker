@@ -1316,6 +1316,27 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 }
 .cal-import-range { padding-top: 9px; padding-bottom: 9px; font-size: 13px; }
 .cal-import-actions { grid-template-columns: 1fr; margin-top: 8px; }
+.cal-import-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .6px;
+  color: var(--muted);
+}
+.cal-import-or::before,
+.cal-import-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.cal-import-upload-btn {
+  width: 100%;
+  justify-content: center;
+}
 .cal-import-saved-footer {
   display: flex;
   align-items: center;

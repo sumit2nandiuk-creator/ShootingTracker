@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=59" />
+  <link rel="stylesheet" href="css/app.css?v=60" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -351,6 +351,9 @@
         <div class="cal-sync-actions cal-import-actions">
           <button id="btn-cal-import-pull" class="btn btn-primary" type="button">Pull from Calendar</button>
         </div>
+        <div class="cal-import-or" aria-hidden="true"><span>or</span></div>
+        <input id="cal-import-file" type="file" accept=".ics,text/calendar" hidden />
+        <button id="btn-cal-import-upload" class="btn cal-import-upload-btn" type="button">Upload .ics File</button>
         <div id="cal-import-saved-actions" class="cal-import-saved-footer" hidden>
           <span class="muted small" id="cal-import-meta"></span>
           <button id="btn-cal-import-disconnect" class="btn btn-ghost cal-import-disconnect" type="button">Disconnect</button>
@@ -537,6 +540,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=69"></script>
+  <script type="module" src="js/app/main.js?v=70"></script>
 </body>
 </html>
