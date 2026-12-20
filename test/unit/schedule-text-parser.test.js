@@ -291,3 +291,33 @@ test('parseScheduleText parses space-separated date and title entries without da
     /dated schedule entries/i
   );
 });
+
+test('parseScheduleText parses tight day-month tokens (1jan 2027) and trailing dates at end of line', () => {
+  const { events, unrecognizedLines } = parseScheduleText(
+    [
+      'Deb show 1jan 2027',
+      'Deb show on 2 jan 2027',
+      '3jan 2027 Deb show',
+      'Deb show - 4 jan 2027',
+      'Deb show, 5 jan 2027',
+      'Rehearsal 6jan 2027',
+      'Evening Shoot 2027-01-07',
+      'Winter Play 25/12/2026'
+    ].join('\n'),
+    { now: new Date('2026-12-20T00:00:00Z') }
+  );
+  assert.deepEqual(unrecognizedLines, []);
+  assert.deepEqual(
+    events.map((e) => [e.shoot_date, e.title]),
+    [
+      ['2026-12-25', 'Winter Play (2026)'],
+      ['2027-01-01', 'Deb show (2027)'],
+      ['2027-01-02', 'Deb show (2027)'],
+      ['2027-01-03', 'Deb show (2027)'],
+      ['2027-01-04', 'Deb show (2027)'],
+      ['2027-01-05', 'Deb show (2027)'],
+      ['2027-01-06', 'Rehearsal (2027)'],
+      ['2027-01-07', 'Evening Shoot (2027)']
+    ]
+  );
+});

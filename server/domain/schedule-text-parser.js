@@ -25,17 +25,25 @@ const MONTHS = {
 
 const MONTH_PATTERN = Object.keys(MONTHS).join('|');
 const FULL_MONTH_LINE_RE = new RegExp(`^(${MONTH_PATTERN})(?:\\s+(20\\d{2}))?$`, 'i');
-const DMY_TEXT_RE = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTH_PATTERN})(?:\\s*,?\\s*(20\\d{2}))?$`, 'i');
+const DMY_TEXT_RE = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?\\s*(${MONTH_PATTERN})(?:\\s*,?\\s*(20\\d{2}))?$`, 'i');
 const MDY_TEXT_RE = new RegExp(`^(${MONTH_PATTERN})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*(20\\d{2}))?$`, 'i');
 const ISO_DATE_RE = /^(20\d{2})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/;
 const NUMERIC_DATE_RE = /^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/;
 const BARE_DAY_RE = /^(\d{1,2})(?:st|nd|rd|th)?$/;
 const LEADING_DATE_SPACE_RE = new RegExp(
-  `^(\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH_PATTERN})(?:\\s*,?\\s*20\\d{2})?` +
+  `^(\\d{1,2}(?:st|nd|rd|th)?\\s*(?:${MONTH_PATTERN})(?:\\s*,?\\s*20\\d{2})?` +
     `|(?:${MONTH_PATTERN})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:\\s*,?\\s*20\\d{2})?` +
     `|20\\d{2}[\\/.\\-]\\d{1,2}[\\/.\\-]\\d{1,2}` +
     `|\\d{1,2}[\\/.\\-]\\d{1,2}(?:[\\/.\\-]\\d{2,4})?)` +
     `(?:\\s*:\\s*|\\s+)(.+)$`,
+  'i'
+);
+const TRAILING_DATE_RE = new RegExp(
+  `^(.+?)(?:\\s+(?:on|at)\\s+|\\s*[-–—,:]\\s*|\\s+)` +
+    `(\\d{1,2}(?:st|nd|rd|th)?\\s*(?:${MONTH_PATTERN})(?:\\s*,?\\s*20\\d{2})?` +
+    `|(?:${MONTH_PATTERN})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:\\s*,?\\s*20\\d{2})?` +
+    `|20\\d{2}[\\/.\\-]\\d{1,2}[\\/.\\-]\\d{1,2}` +
+    `|\\d{1,2}[\\/.\\-]\\d{1,2}[\\/.\\-]\\d{2,4})$`,
   'i'
 );
 const TIME_RE = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b/ig;
@@ -117,7 +125,9 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
 
     // 1. Check section header (e.g., "Upcoming performance schedule", "Rehearsal schedule (note)")
     const headingCandidate = cleanedLine.replace(/\([^)]*\)/g, '').trim();
-    const isDateLine = startsWithDateOrTime(cleanedLine, { hasActiveDate: Boolean(activeDate), hasMonth: Boolean(currentMonth) });
+    const isDateLine =
+      startsWithDateOrTime(cleanedLine, { hasActiveDate: Boolean(activeDate), hasMonth: Boolean(currentMonth) }) ||
+      Boolean(splitTrailingDate(cleanedLine, { currentMonth, currentYear, refYear, refMonth, refDay }));
     if (!isDateLine && isSectionHeading(headingCandidate)) {
       if (/\brehearsal/i.test(headingCandidate)) sectionKind = 'rehearsal';
       else if (/\b(performance|show|shoot|booking|schedule|gig|program|programme)/i.test(headingCandidate)) sectionKind = 'show';
@@ -163,12 +173,22 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
       }
     }
 
-    // Support space-separated date + title/venue (e.g., "1 jan 2027 deb", "29 Dec Sonarpur", "01/01/2027 Deb")
+    // Support space-separated date + title/venue (e.g., "1 jan 2027 deb", "1jan 2027 Deb", "29 Dec Sonarpur", "01/01/2027 Deb")
     if (!parsedDate) {
       const spaceDate = splitLeadingDateSpace(first, { currentMonth, currentYear, refYear, refMonth, refDay });
       if (spaceDate) {
         parsedDate = spaceDate.parsedDate;
         segments = [spaceDate.datePart, spaceDate.rest, ...segments.slice(1)];
+        first = segments[0];
+      }
+    }
+
+    // Support trailing date at end of line (e.g., "Deb show 1jan 2027", "Deb show on 1 jan 2027", "Deb show - 1 jan 2027")
+    if (!parsedDate) {
+      const trailingDate = splitTrailingDate(cleanedLine, { currentMonth, currentYear, refYear, refMonth, refDay });
+      if (trailingDate) {
+        parsedDate = trailingDate.parsedDate;
+        segments = [trailingDate.datePart, trailingDate.rest];
         first = segments[0];
       }
     }
@@ -343,6 +363,7 @@ function coalesceContinuationLines(entries) {
         !startsWithDateOrTime(entry.text, { hasActiveDate: true, hasMonth: true }) &&
         !splitLeadingDateComma(entry.text, { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 }) &&
         !splitLeadingDateSpace(splitSegments(entry.text)[0] || '', { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 }) &&
+        !splitTrailingDate(entry.text, { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 }) &&
         !hasPeriodPrefix(entry.text) &&
         !/\s+\/\s+/.test(entry.text);
 
@@ -388,6 +409,17 @@ function splitLeadingDateSpace(line, ctx) {
   if (/^(?:am|pm)\b/i.test(rest)) return null;
   // Avoid misreading English prose like "15 may be rescheduled" as a May date.
   if (/\bmay$/i.test(datePart) && /^(?:be|not|have)\b/i.test(rest)) return null;
+  const parsedDate = parseDateToken(datePart, ctx);
+  if (!parsedDate) return null;
+  return { datePart, rest, parsedDate };
+}
+
+function splitTrailingDate(line, ctx) {
+  const m = String(line || '').trim().match(TRAILING_DATE_RE);
+  if (!m) return null;
+  const rest = m[1].trim();
+  const datePart = m[2].trim();
+  if (!datePart || !rest) return null;
   const parsedDate = parseDateToken(datePart, ctx);
   if (!parsedDate) return null;
   return { datePart, rest, parsedDate };
