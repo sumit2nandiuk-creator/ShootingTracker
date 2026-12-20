@@ -15,7 +15,7 @@ const appDir = path.join(__dirname, '..', '..', 'public', 'js', 'app');
 const load = (relative) => import(pathToFileURL(path.join(appDir, relative)).href);
 
 test('money and dates are formatted for the Indian locale', async () => {
-  const { formatMoney, formatMoneyShort, formatDate, formatShortDate, formatDateWithDay, formatTime, formatMonth, daySpan, dayKey } =
+  const { formatMoney, formatMoneyShort, formatDate, formatShortDate, formatDateWithDay, formatLongDateWithDay, formatDayMonthWithDay, formatTime, formatMonth, daySpan, dayKey } =
     await load('core/format.js');
 
   assert.equal(formatMoney(45000), '₹45,000');
@@ -32,6 +32,14 @@ test('money and dates are formatted for the Indian locale', async () => {
   assert.equal(formatDate('2026-04-02'), '2 Apr 2026');
   assert.equal(formatDate(''), '—');
   assert.equal(formatShortDate('2026-04-02'), '2 Apr');
+  assert.equal(formatLongDateWithDay('2026-12-30'), '30 Dec 2026 (Wed)');
+  assert.equal(formatLongDateWithDay('2026-04-02T00:00:00.000Z'), '2 Apr 2026 (Thu)');
+  assert.equal(formatLongDateWithDay(''), '—');
+  assert.equal(formatLongDateWithDay('tbd'), 'tbd');
+  assert.equal(formatDayMonthWithDay('2026-12-30'), '30/12 (Wed)');
+  assert.equal(formatDayMonthWithDay('2026-04-02T00:00:00.000Z'), '02/04 (Thu)');
+  assert.equal(formatDayMonthWithDay(''), '—');
+  assert.equal(formatDayMonthWithDay('tbd'), 'tbd');
   assert.equal(formatDateWithDay('2026-12-19'), '19-12-26 (Sat)');
   assert.equal(formatDateWithDay('2026-04-02T00:00:00.000Z'), '02-04-26 (Thu)');
   assert.equal(formatDateWithDay(''), '—');
@@ -612,6 +620,8 @@ test('the shoots table highlights entries occurring on today including multi-day
     assert.doesNotMatch(table.innerHTML, /<tr[^>]*class="is-today"[^>]*data-id="1"/);
     assert.match(table.innerHTML, /<tr class="is-today" aria-current="date" data-id="2"/);
     assert.match(table.innerHTML, /<tr class="is-today" aria-current="date" data-id="3"/);
+    assert.match(table.innerHTML, /<span class="d-full">19\/12 \(Sat\)<\/span><span class="d-short">19\/12 \(Sat\)<\/span>/);
+    assert.match(table.innerHTML, /<span class="cell-range"> → 20\/12 \(Sun\)<\/span>/);
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;
