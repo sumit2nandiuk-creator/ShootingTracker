@@ -1,0 +1,533 @@
+'use strict';
+
+const crypto = require('crypto');
+
+const MAX_SCHEDULE_TEXT_BYTES = 256 * 1024;
+const MAX_TITLE_LEN = 240;
+const MAX_VENUE_LEN = 240;
+const MAX_NOTES_LEN = 4000;
+
+const MONTHS = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12
+};
+
+const MONTH_PATTERN = Object.keys(MONTHS).join('|');
+const FULL_MONTH_LINE_RE = new RegExp(`^(${MONTH_PATTERN})(?:\\s+(20\\d{2}))?$`, 'i');
+const DMY_TEXT_RE = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTH_PATTERN})(?:\\s*,?\\s*(20\\d{2}))?$`, 'i');
+const MDY_TEXT_RE = new RegExp(`^(${MONTH_PATTERN})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*(20\\d{2}))?$`, 'i');
+const ISO_DATE_RE = /^(20\d{2})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/;
+const NUMERIC_DATE_RE = /^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/;
+const BARE_DAY_RE = /^(\d{1,2})(?:st|nd|rd|th)?$/;
+const TIME_RE = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b([01]?\d|2[0-3]):([0-5]\d)\b/ig;
+const TIME_ONLY_PREFIX_RE = /^(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)|([01]?\d|2[0-3]):([0-5]\d))(?:\s*(?:[-–—]|to)\s*(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)|([01]?\d|2[0-3]):([0-5]\d)))?$/i;
+const PERIOD_PREFIX_RE = /^(morning|afternoon|evening|night)\s*:\s*(.+)$/i;
+
+/**
+ * Parse a free-form WhatsApp / text schedule message into normalized shoot
+ * event objects compatible with `CalendarImportService.compareEvents()`.
+ *
+ * Handles:
+ * - Section headers ("Upcoming performance schedule", "Rehearsal schedule")
+ * - Markdown formatting (`**bold**`, `*italic*`, `_italic_`) and bullet prefixes
+ * - Full dates (`13 December 2026`, `25/12/2026`, `10 Jan`, `Jan 10 2027`)
+ * - Month context headers (`December`) with day-only bullets (`2 — Sarada`)
+ * - Parent date + venue headers (`1 January 2027 — Academy`) with child time lines
+ * - Multi-session lines (`30 — Afternoon: Shesh Proshno / Evening: Cholo Potol Tuli`)
+ * - Venue + time segments (`Tapan Theatre, 6:45 pm`), `Show at Venue, Title`, and `(notes)`
+ *
+ * @param {string} rawText
+ * @param {{ now?: Date }} [options]
+ * @returns {{ events: object[], cancelledCount: number, selfSkippedCount: number, invalidCount: number }}
+ */
+function parseScheduleText(rawText, { now = new Date() } = {}) {
+  const input = String(rawText || '');
+  if (!input.trim()) {
+    throw new Error('Paste a schedule message first');
+  }
+  if (Buffer.byteLength(input, 'utf8') > MAX_SCHEDULE_TEXT_BYTES) {
+    throw new Error('Schedule text is too large (max 256 KB)');
+  }
+
+  const refYear = now.getFullYear();
+  const refMonth = now.getMonth() + 1;
+  const refDay = now.getDate();
+
+  let sectionKind = 'default'; // 'show' | 'rehearsal' | 'default'
+  let currentMonth = null;
+  let currentYear = refYear;
+  let activeDate = null;
+  let activeVenue = null;
+
+  const events = [];
+  const rawLines = input.split(/\r?\n/).map(stripBulletAndMarkdown).filter(Boolean);
+
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const cleanedLine = rawLines[i];
+    const nextLine = rawLines[i + 1] || '';
+
+    // 1. Check section header (e.g., "Upcoming performance schedule", "Rehearsal schedule (note)")
+    const headingCandidate = cleanedLine.replace(/\([^)]*\)/g, '').trim();
+    const isDateLine = startsWithDateOrTime(cleanedLine, { hasActiveDate: Boolean(activeDate), hasMonth: Boolean(currentMonth) });
+    if (!isDateLine && isSectionHeading(headingCandidate)) {
+      if (/\brehearsal/i.test(headingCandidate)) sectionKind = 'rehearsal';
+      else if (/\b(performance|show|shoot|booking|schedule|gig|program|programme)/i.test(headingCandidate)) sectionKind = 'show';
+      activeDate = null;
+      activeVenue = null;
+      continue;
+    }
+
+    // 2. Check standalone month context line (e.g., "December", "January 2027")
+    const monthMatch = cleanedLine.match(FULL_MONTH_LINE_RE);
+    if (monthMatch) {
+      currentMonth = MONTHS[monthMatch[1].toLowerCase()];
+      currentYear = monthMatch[2]
+        ? Number(monthMatch[2])
+        : inferYearForMonthDay(currentMonth, 15, { refYear, refMonth, refDay });
+      activeDate = null;
+      activeVenue = null;
+      continue;
+    }
+
+    // 3. Split line into dash-delimited segments (em-dash, en-dash, or spaced hyphen)
+    const segments = splitSegments(cleanedLine);
+    if (!segments.length) continue;
+
+    const first = segments[0];
+    const parsedDate = parseDateToken(first, { currentMonth, currentYear, refYear, refMonth, refDay });
+
+    if (parsedDate) {
+      activeDate = parsedDate.date;
+      currentMonth = parsedDate.month;
+      currentYear = parsedDate.year;
+      activeVenue = null;
+
+      const rest = segments.slice(1);
+      if (!rest.length) continue;
+
+      const nextIsChildTime = isChildTimeLine(nextLine);
+      // Parent header like "1 January 2027 — Academy" followed by child time lines
+      // (or a single venue token in a non-rehearsal section)
+      if (
+        rest.length === 1 &&
+        !extractTimeRange(rest[0]).startTime &&
+        !hasPeriodPrefix(rest[0]) &&
+        !/^show\s+at\b/i.test(rest[0]) &&
+        !parseParens(rest[0]).notes.length &&
+        (nextIsChildTime || sectionKind !== 'rehearsal')
+      ) {
+        activeVenue = rest[0].trim().slice(0, MAX_VENUE_LEN) || null;
+        continue;
+      }
+
+      const produced = buildEventsFromRest(rest, {
+        date: activeDate,
+        fallbackVenue: null,
+        sectionKind
+      });
+      events.push(...produced);
+      continue;
+    }
+
+    // 4. Child line inheriting `activeDate` (e.g., "3:00 pm — Shesh Proshno" under "1 January 2027 — Academy")
+    if (activeDate) {
+      const timeRange = extractTimeRange(first);
+      if (timeRange.startTime && segments.length >= 2) {
+        const rest = segments.slice(1);
+        const produced = buildEventsFromRest(rest, {
+          date: activeDate,
+          fallbackVenue: activeVenue,
+          sectionKind,
+          forcedTime: timeRange
+        });
+        events.push(...produced);
+        continue;
+      }
+
+      // Single line with colon after time ("3:00 pm: Shesh Proshno")
+      const colonTime = splitLeadingTimeColon(cleanedLine);
+      if (colonTime) {
+        const produced = buildEventsFromRest([colonTime.rest], {
+          date: activeDate,
+          fallbackVenue: activeVenue,
+          sectionKind,
+          forcedTime: colonTime.timeRange
+        });
+        events.push(...produced);
+      }
+    }
+  }
+
+  if (!events.length) {
+    throw new Error('Could not find any dated schedule entries in that text');
+  }
+
+  // Keep timed entries ahead of all-day entries, entries with venue ahead of
+  // bare titles, and non-rehearsal show listings ahead of duplicate rehearsal
+  // mentions so duplicate detection preserves the richest entry by default.
+  events.sort((a, b) => {
+    if (a.shoot_date !== b.shoot_date) return a.shoot_date < b.shoot_date ? -1 : 1;
+    const ta = a.start_time || '';
+    const tb = b.start_time || '';
+    if (Boolean(ta) !== Boolean(tb)) return ta ? -1 : 1;
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    if (Boolean(a.venue) !== Boolean(b.venue)) return a.venue ? -1 : 1;
+    const aReh = /^rehearsal:/i.test(a.title);
+    const bReh = /^rehearsal:/i.test(b.title);
+    if (aReh !== bReh) return aReh ? 1 : -1;
+    return a.title.localeCompare(b.title);
+  });
+
+  return { events, cancelledCount: 0, selfSkippedCount: 0, invalidCount: 0 };
+}
+
+function isChildTimeLine(line) {
+  if (!line) return false;
+  const first = splitSegments(line)[0] || '';
+  if (splitSegments(line).length >= 2 && Boolean(extractTimeRange(first).startTime)) return true;
+  return Boolean(splitLeadingTimeColon(line));
+}
+
+function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, forcedTime = null }) {
+  const joined = restSegments.join(' — ');
+
+  // Split multi-session lines like "Afternoon: Shesh Proshno / Evening: Cholo Potol Tuli"
+  if (restSegments.length === 1 && /\s+\/\s+/.test(joined)) {
+    const parts = joined.split(/\s+\/\s+/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2 && parts.every((p) => PERIOD_PREFIX_RE.test(p) || Boolean(extractTimeRange(p).startTime))) {
+      return parts.flatMap((part) =>
+        buildEventsFromRest([part], { date, fallbackVenue, sectionKind, forcedTime })
+      );
+    }
+  }
+
+  let venue = fallbackVenue || null;
+  let startTime = forcedTime ? forcedTime.startTime : null;
+  let endTime = forcedTime ? forcedTime.endTime : null;
+  let titleRaw = '';
+  const extraNotes = [];
+  let explicitShow = false;
+
+  if (restSegments.length === 1) {
+    const seg = restSegments[0];
+    const parsedShowAt = parseShowAtSegment(seg);
+    if (parsedShowAt) {
+      venue = parsedShowAt.venue || venue;
+      titleRaw = parsedShowAt.title;
+      explicitShow = true;
+      extraNotes.push('Show');
+      if (parsedShowAt.time.startTime && !startTime) {
+        startTime = parsedShowAt.time.startTime;
+        endTime = parsedShowAt.time.endTime;
+      }
+      extraNotes.push(...parsedShowAt.notes);
+    } else {
+      const periodMatch = seg.match(PERIOD_PREFIX_RE);
+      let working = seg;
+      if (periodMatch) {
+        const periodLabel = capitalize(periodMatch[1]);
+        working = periodMatch[2].trim();
+        extraNotes.push(`${periodLabel} ${sectionKind === 'rehearsal' ? 'rehearsal' : 'session'}`);
+        const { cleaned, notes } = parseParens(working);
+        const timeInfo = extractTimeRange(cleaned);
+        if (timeInfo.startTime && !startTime) {
+          startTime = timeInfo.startTime;
+          endTime = timeInfo.endTime;
+        }
+        titleRaw = `${timeInfo.remainder.trim()} (${periodLabel})`;
+        extraNotes.push(...notes);
+      } else {
+        const { cleaned, notes } = parseParens(working);
+        const timeInfo = extractTimeRange(cleaned);
+        if (timeInfo.startTime && !startTime) {
+          startTime = timeInfo.startTime;
+          endTime = timeInfo.endTime;
+        }
+        titleRaw = timeInfo.remainder.trim();
+        extraNotes.push(...notes);
+      }
+    }
+  } else {
+    // 2+ segments, e.g., ["Academy, 2:30 pm", "Dudh Kheyechhe Myao"] or ["Tapan Theatre, 6:45 pm", "Cholo Potol Tuli (invited show)"]
+    const metaSeg = restSegments[0];
+    const lastSeg = restSegments.slice(1).join(' — ');
+    const metaTime = extractTimeRange(metaSeg);
+    if (metaTime.startTime && !startTime) {
+      startTime = metaTime.startTime;
+      endTime = metaTime.endTime;
+    }
+    const cleanMetaVenue = metaTime.remainder.replace(/[,;:\s]+$/g, '').replace(/^[,;:\s]+/g, '').trim();
+    if (cleanMetaVenue) venue = cleanMetaVenue;
+
+    const { cleaned, notes } = parseParens(lastSeg);
+    const titleTime = extractTimeRange(cleaned);
+    if (titleTime.startTime && !startTime) {
+      startTime = titleTime.startTime;
+      endTime = titleTime.endTime;
+    }
+    titleRaw = titleTime.remainder.trim();
+    extraNotes.push(...notes);
+    if (sectionKind === 'show' && !extraNotes.length) extraNotes.push('Show');
+  }
+
+  let title = titleRaw.replace(/^[\s,:;\-–—]+|[\s,:;\-–—]+$/g, '').trim();
+  if (!title) return [];
+
+  if (sectionKind === 'rehearsal' && !explicitShow && !/^rehearsal\b/i.test(title)) {
+    title = `Rehearsal: ${title}`;
+    if (!extraNotes.some((n) => /rehearsal/i.test(n))) extraNotes.unshift('Rehearsal');
+  }
+
+  // Format parenthetical note in title only for Afternoon/Evening disambiguation;
+  // other parentheticals live in notes.
+  if (extraNotes.length && /^rehearsal\b/i.test(title) && extraNotes.length > 1 && extraNotes[0] === 'Rehearsal') {
+    const restNotes = extraNotes.slice(1);
+    extraNotes.length = 0;
+    extraNotes.push(`Rehearsal (${restNotes.join('; ')})`);
+  }
+
+  const finalTitle = title.slice(0, MAX_TITLE_LEN);
+  const finalVenue = venue ? venue.replace(/\s+/g, ' ').trim().slice(0, MAX_VENUE_LEN) : null;
+  const finalNotes = extraNotes.length
+    ? [...new Set(extraNotes.map((n) => n.trim()).filter(Boolean))].join('; ').slice(0, MAX_NOTES_LEN)
+    : null;
+
+  // Give timed entries without an explicit end a sensible 2-hour default? Leave end_time null if unspecified
+  // so we never invent unstated times (existing calendar import handles null end_time cleanly).
+  const uidHash = crypto
+    .createHash('sha1')
+    .update(`${date}|${startTime || ''}|${finalTitle.toLowerCase()}|${(finalVenue || '').toLowerCase()}`, 'utf8')
+    .digest('hex')
+    .slice(0, 12);
+
+  return [{
+    uid: `wa-${uidHash}@whatsapp-schedule`,
+    title: finalTitle,
+    shoot_date: date,
+    end_date: null,
+    start_time: startTime,
+    end_time: endTime,
+    venue: finalVenue,
+    notes: finalNotes,
+    sequence: 0,
+    recurring: false
+  }];
+}
+
+function parseShowAtSegment(seg) {
+  const match = seg.match(/^(?:show|performance|shoot)\s+(?:at|@)\s+([^,]+),\s*(.+)$/i);
+  if (!match) return null;
+  const venueRaw = match[1].trim();
+  const restRaw = match[2].trim();
+  const venueTime = extractTimeRange(venueRaw);
+  const { cleaned, notes } = parseParens(restRaw);
+  const titleTime = extractTimeRange(cleaned);
+  return {
+    venue: venueTime.remainder.trim() || null,
+    title: titleTime.remainder.trim(),
+    time: venueTime.startTime ? venueTime : titleTime,
+    notes
+  };
+}
+
+function stripBulletAndMarkdown(rawLine) {
+  let line = String(rawLine || '').trim();
+  if (!line) return '';
+  // Remove leading bullets (-, *, •, ·, ▪, ▸, –, —) or numbered list markers ("1. ")
+  line = line.replace(/^(?:[•·▪▸\-–—*]+|\d+[.)])\s+/, '');
+  // Strip WhatsApp / Markdown bold, italic, and strikethrough wrappers
+  line = line.replace(/\*\*([^*]+)\*\*/g, '$1');
+  line = line.replace(/\*([^*]+)\*/g, '$1');
+  line = line.replace(/__([^_]+)__/g, '$1');
+  line = line.replace(/_([^_]+)_/g, '$1');
+  line = line.replace(/~([^~]+)~/g, '$1');
+  return line.replace(/\s+/g, ' ').trim();
+}
+
+function splitSegments(line) {
+  // Protect spaced hyphens inside time ranges ("3:00 pm - 5:30 pm") before splitting segments
+  const PLACEHOLDER = '\u0000';
+  const protectedLine = line.replace(
+    /(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s+-\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/gi,
+    `$1${PLACEHOLDER}$2`
+  );
+  return protectedLine
+    .split(/\s*(?:—|–)\s*|\s+-\s+/)
+    .map((part) => part.replace(new RegExp(PLACEHOLDER, 'g'), ' - ').trim())
+    .filter(Boolean);
+}
+
+function startsWithDateOrTime(line, { hasActiveDate, hasMonth }) {
+  const first = splitSegments(line)[0] || '';
+  if (DMY_TEXT_RE.test(first) || MDY_TEXT_RE.test(first) || ISO_DATE_RE.test(first) || NUMERIC_DATE_RE.test(first)) return true;
+  if (hasMonth && BARE_DAY_RE.test(first)) return true;
+  if (hasActiveDate && (Boolean(extractTimeRange(first).startTime) || Boolean(splitLeadingTimeColon(line)))) return true;
+  return false;
+}
+
+function isSectionHeading(text) {
+  if (!text || text.length > 60) return false;
+  return /\b(rehearsal|performance|schedule|upcoming\s+show|shows?|shoots?|bookings?|dates?)\b/i.test(text);
+}
+
+function hasPeriodPrefix(text) {
+  return PERIOD_PREFIX_RE.test(String(text || '').trim());
+}
+
+function parseDateToken(token, { currentMonth, currentYear, refYear, refMonth, refDay }) {
+  const clean = String(token || '').replace(/,+$/g, '').trim();
+
+  let m = clean.match(DMY_TEXT_RE);
+  if (m) {
+    const day = Number(m[1]);
+    const month = MONTHS[m[2].toLowerCase()];
+    const year = m[3] ? Number(m[3]) : inferYearForMonthDay(month, day, { refYear, refMonth, refDay });
+    return makeValidDate(year, month, day);
+  }
+
+  m = clean.match(MDY_TEXT_RE);
+  if (m) {
+    const month = MONTHS[m[1].toLowerCase()];
+    const day = Number(m[2]);
+    const year = m[3] ? Number(m[3]) : inferYearForMonthDay(month, day, { refYear, refMonth, refDay });
+    return makeValidDate(year, month, day);
+  }
+
+  m = clean.match(ISO_DATE_RE);
+  if (m) {
+    return makeValidDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  }
+
+  m = clean.match(NUMERIC_DATE_RE);
+  if (m) {
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    let year;
+    if (m[3]) year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    else year = inferYearForMonthDay(month, day, { refYear, refMonth, refDay });
+    return makeValidDate(year, month, day);
+  }
+
+  if (currentMonth) {
+    m = clean.match(BARE_DAY_RE);
+    if (m) {
+      const day = Number(m[1]);
+      return makeValidDate(currentYear, currentMonth, day);
+    }
+  }
+
+  return null;
+}
+
+function makeValidDate(year, month, day) {
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return null;
+  }
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { date: iso, year, month, day };
+}
+
+function inferYearForMonthDay(month, day, { refYear, refMonth, refDay }) {
+  const refUtc = Date.UTC(refYear, refMonth - 1, refDay);
+  const candidates = [refYear - 1, refYear, refYear + 1];
+  let bestYear = refYear;
+  let bestDiff = Infinity;
+  for (const year of candidates) {
+    const diff = Math.abs(Date.UTC(year, month - 1, day) - refUtc);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestYear = year;
+    }
+  }
+  return bestYear;
+}
+
+function parseParens(input) {
+  const notes = [];
+  const cleaned = String(input || '').replace(/\(([^)]+)\)/g, (_, inner) => {
+    const note = inner.trim();
+    if (note) notes.push(note);
+    return ' ';
+  });
+  return { cleaned: cleaned.replace(/\s+/g, ' ').trim(), notes };
+}
+
+function extractTimeRange(text) {
+  const input = String(text || '');
+  const matches = [...input.matchAll(TIME_RE)];
+  if (!matches.length) return { startTime: null, endTime: null, remainder: input };
+
+  const first = matches[0];
+  const startTime = format24Hour(first);
+  let endTime = null;
+  let remainder = input.slice(0, first.index) + input.slice(first.index + first[0].length);
+
+  if (matches.length >= 2) {
+    const second = matches[1];
+    const between = input.slice(first.index + first[0].length, second.index);
+    if (/^\s*(?:[-–—]|to)\s*$/i.test(between)) {
+      endTime = format24Hour(second);
+      remainder = input.slice(0, first.index) + input.slice(second.index + second[0].length);
+    }
+  }
+
+  return {
+    startTime,
+    endTime,
+    remainder: remainder.replace(/\s*,\s*,\s*/g, ', ').replace(/^[\s,;:\-–—]+|[\s,;:\-–—]+$/g, '').trim()
+  };
+}
+
+function splitLeadingTimeColon(line) {
+  const idx = line.indexOf(':');
+  if (idx <= 0) return null;
+  // Handle "3:00 pm: Title" by splitting at first colon after am/pm if present
+  const ampmMatch = line.match(/^(\d{1,2}(?::\d{2})?\s*(?:am|pm)(?:\s*(?:[-–—]|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))?)\s*:\s*(.+)$/i);
+  if (ampmMatch) {
+    const timeRange = extractTimeRange(ampmMatch[1]);
+    if (timeRange.startTime) return { timeRange, rest: ampmMatch[2].trim() };
+  }
+  const head = line.slice(0, idx).trim();
+  if (TIME_ONLY_PREFIX_RE.test(head)) {
+    const timeRange = extractTimeRange(head);
+    if (timeRange.startTime) return { timeRange, rest: line.slice(idx + 1).trim() };
+  }
+  return null;
+}
+
+function format24Hour(match) {
+  let hours;
+  let minutes;
+  if (match[3]) {
+    hours = Number(match[1]);
+    minutes = Number(match[2] || '0');
+    const meridiem = match[3].toLowerCase();
+    if (hours < 1 || hours > 12 || minutes > 59) return null;
+    if (meridiem === 'pm' && hours !== 12) hours += 12;
+    if (meridiem === 'am' && hours === 12) hours = 0;
+  } else {
+    hours = Number(match[4]);
+    minutes = Number(match[5]);
+    if (hours > 23 || minutes > 59) return null;
+  }
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function capitalize(word) {
+  const s = String(word || '');
+  return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : '';
+}
+
+module.exports = { parseScheduleText, MAX_SCHEDULE_TEXT_BYTES };

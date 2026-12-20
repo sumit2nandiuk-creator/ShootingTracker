@@ -58,6 +58,7 @@ function createCalendarImportRouter({ calendarImportService }) {
         await calendarImportService.preview(req.scope, {
           sourceUrl: body.sourceUrl,
           icsContent: body.icsContent,
+          scheduleText: body.scheduleText,
           fromDate: body.fromDate,
           selfHosts: requestHosts(req)
         })
@@ -75,6 +76,7 @@ function createCalendarImportRouter({ calendarImportService }) {
           selectedUids: body.selectedUids,
           sourceUrl: body.sourceUrl,
           icsContent: body.icsContent,
+          scheduleText: body.scheduleText,
           fromDate: body.fromDate,
           selfHosts: requestHosts(req)
         })

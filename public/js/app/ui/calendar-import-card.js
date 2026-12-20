@@ -22,6 +22,7 @@ export class CalendarImportCard {
     $('#btn-cal-import-save')?.addEventListener('click', () => this.saveSource());
     $('#btn-cal-import-pull')?.addEventListener('click', () => this.pullPreview());
     $('#btn-cal-import-upload')?.addEventListener('click', () => $('#cal-import-file')?.click());
+    $('#btn-cal-import-text')?.addEventListener('click', () => this.previewText());
     $('#cal-import-file')?.addEventListener('change', (event) => {
       const file = event.target && event.target.files ? event.target.files[0] : null;
       if (event.target) event.target.value = '';
@@ -190,7 +191,8 @@ export class CalendarImportCard {
         events: preview.events || [],
         counts: preview.counts || {},
         fromDate,
-        icsContent: null
+        icsContent: null,
+        scheduleText: null
       };
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
@@ -221,7 +223,37 @@ export class CalendarImportCard {
         events: preview.events || [],
         counts: preview.counts || {},
         fromDate,
-        icsContent
+        icsContent,
+        scheduleText: null
+      };
+      this.#renderPreview(this.previewState);
+      const modal = $('#cal-import-modal');
+      if (modal) openOverlay(modal);
+    } catch (error) {
+      this.#notifyError(error.message);
+    } finally {
+      this.#setBusy(false);
+    }
+  }
+
+  async previewText() {
+    if (this.busy) return;
+    const raw = ($('#cal-import-text')?.value || '').trim();
+    if (!raw) {
+      this.#notifyError('Paste your WhatsApp or text schedule message first.');
+      return;
+    }
+    const range = $('#cal-import-range')?.value || 'recent30';
+    const fromDate = CalendarImportCard.fromDateForRange(range);
+    this.#setBusy(true);
+    try {
+      const preview = await this.api.previewCalendarImport({ scheduleText: raw, fromDate });
+      this.previewState = {
+        events: preview.events || [],
+        counts: preview.counts || {},
+        fromDate,
+        icsContent: null,
+        scheduleText: raw
       };
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
@@ -243,7 +275,7 @@ export class CalendarImportCard {
       if (counts.duplicates) {
         const dupParts = [];
         if (counts.existingDuplicates) dupParts.push(`${counts.existingDuplicates} already in app`);
-        if (counts.fileDuplicates) dupParts.push(`${counts.fileDuplicates} in file`);
+        if (counts.fileDuplicates) dupParts.push(`${counts.fileDuplicates} ${this.previewState?.scheduleText ? 'in text' : 'in file'}`);
         notes.push(`${counts.duplicates} duplicate${counts.duplicates === 1 ? '' : 's'}${dupParts.length ? ` (${dupParts.join(', ')})` : ''}`);
       }
       if (counts.updated) notes.push(`${counts.updated} updated`);
@@ -265,6 +297,7 @@ export class CalendarImportCard {
     listEl.innerHTML = actionable
       .map((event) => {
         const isFileDup = event.possibleDuplicate && event.duplicateSource === 'file';
+        const isTextSource = Boolean(this.previewState?.scheduleText);
         const checked = event.status === 'updated' || (event.status === 'new' && !event.possibleDuplicate);
         const badgeClass = isFileDup
           ? 'dup-file'
@@ -274,7 +307,7 @@ export class CalendarImportCard {
               ? 'update'
               : 'new';
         const badgeLabel = isFileDup
-          ? 'Duplicate in file'
+          ? (isTextSource ? 'Duplicate in text' : 'Duplicate in file')
           : event.possibleDuplicate
             ? 'Already in app'
             : event.status === 'updated'
@@ -283,7 +316,7 @@ export class CalendarImportCard {
         const details = [CalendarImportCard.formatEventWhen(event), event.venue].filter(Boolean).join(' · ');
         let dupNote = '';
         if (event.possibleDuplicate) {
-          const prefix = isFileDup ? 'Matches another entry in this file' : 'Matches existing entry';
+          const prefix = isFileDup ? 'Matches another entry in this import' : 'Matches existing entry';
           const matchedTitle = event.duplicateMatchTitle ? `: “${escapeHtml(event.duplicateMatchTitle)}”` : '';
           const reason = event.duplicateReason ? ` — ${escapeHtml(event.duplicateReason)}` : '';
           dupNote = `<span class="cal-import-dup-note${isFileDup ? ' is-file' : ''}">${prefix}${matchedTitle}${reason}</span>`;
@@ -342,8 +375,13 @@ export class CalendarImportCard {
         selectedUids,
         fromDate: this.previewState.fromDate
       };
-      if (this.previewState.icsContent) payload.icsContent = this.previewState.icsContent;
+      if (this.previewState.scheduleText) payload.scheduleText = this.previewState.scheduleText;
+      else if (this.previewState.icsContent) payload.icsContent = this.previewState.icsContent;
       const result = await this.api.applyCalendarImport(payload);
+      if (this.previewState.scheduleText) {
+        const textEl = $('#cal-import-text');
+        if (textEl) textEl.value = '';
+      }
       this.status = {
         configured: result.configured,
         sourceUrl: result.sourceUrl,
@@ -374,7 +412,15 @@ export class CalendarImportCard {
 
   #setBusy(busy) {
     this.busy = busy;
-    for (const id of ['btn-cal-import-save', 'btn-cal-import-pull', 'btn-cal-import-upload', 'cal-import-file', 'btn-cal-import-disconnect']) {
+    for (const id of [
+      'btn-cal-import-save',
+      'btn-cal-import-pull',
+      'btn-cal-import-upload',
+      'cal-import-file',
+      'cal-import-text',
+      'btn-cal-import-text',
+      'btn-cal-import-disconnect'
+    ]) {
       const el = $(`#${id}`);
       if (el) el.disabled = busy;
     }

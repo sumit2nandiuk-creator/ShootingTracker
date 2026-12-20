@@ -455,3 +455,66 @@ test('CalendarImportService detects already-present fuzzy duplicates and intra-f
   assert.equal(res.skipped, 1);
   assert.equal(inserted.length, 1);
 });
+
+test('CalendarImportService parses pasted WhatsApp schedules, keeps richest entries, and flags duplicate mentions', async () => {
+  const inserted = [];
+  const existing = [
+    { id: 1, title: 'Tapan Theatre Show', shoot_date: '2026-12-20', end_date: null, start_time: null, venue: null, dedupe_hash: null, extra: {} }
+  ];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: {
+      findForCalendarCompare: async () => existing,
+      insertCalendarShoot: async (payload) => {
+        inserted.push(payload);
+        return inserted.length;
+      },
+      updateCalendarShoot: async () => false
+    },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const whatsapp = [
+    '**Upcoming performance schedule**',
+    '- **20 December 2026** — Tapan Theatre, 6:45 pm — *Cholo Potol Tuli* (invited show)',
+    '- **29 December 2026** — Sonarpur, 6:30 pm — *Dudh Kheyechhe Myao* (invited show)',
+    '- **31 December 2026** — Madhusudan, 6:30 pm — *Cholo Potol Tuli*',
+    '- **1 January 2027** — Academy',
+    '  - 3:00 pm — *Shesh Proshno*',
+    '  - 6:30 pm — *Dudh Kheyechhe Myao*',
+    '- **13 April 2027** — Behala Sarat Sadan, 6:30 pm — *Dudh Kheyechhe Myao* (invited show)',
+    '',
+    '**Rehearsal schedule**',
+    '- **December**',
+    '  - 21 — *Shesh Proshno*',
+    '  - 27 — *Dudh Kheyechhe Myao* (to confirm with Benu)',
+    '  - 29 — Show at Sonarpur, *Dudh Kheyechhe Myao*',
+    '  - 30 — Afternoon: *Shesh Proshno* / Evening: *Cholo Potol Tuli*',
+    '  - 31 — Show at Madhusudan, *Cholo Potol Tuli*',
+    '- **1 January 2027** — Academy',
+    '  - 3:00 pm — *Shesh Proshno*',
+    '  - 6:30 pm — *Dudh Kheyechhe Myao*'
+  ].join('\n');
+
+  const scope = DataScope.forSelf(2);
+  const preview = await service.preview(scope, { scheduleText: whatsapp, fromDate: '2026-12-20' });
+  assert.equal(preview.sourceType, 'text');
+  assert.equal(preview.counts.existingDuplicates, 1, '20 Dec Tapan Theatre matches existing');
+  assert.equal(preview.counts.fileDuplicates, 4, '29 Dec, 31 Dec, and both 1 Jan repeats caught as file duplicates');
+
+  const uniqueNew = preview.events.filter((e) => e.status === 'new' && !e.possibleDuplicate);
+  assert.equal(uniqueNew.length, 9);
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-29' && e.start_time === '18:30' && e.venue === 'Sonarpur'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Rehearsal: Shesh Proshno (Afternoon)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Rehearsal: Cholo Potol Tuli (Evening)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '15:00' && e.venue === 'Academy' && e.title === 'Shesh Proshno'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-04-13' && e.start_time === '18:30' && e.venue === 'Behala Sarat Sadan'));
+
+  const applied = await service.apply(scope, {
+    selectedUids: uniqueNew.map((e) => e.uid),
+    scheduleText: whatsapp,
+    fromDate: '2026-12-20'
+  });
+  assert.equal(applied.added, 9);
+  assert.equal(inserted[0].extra.ical_source, 'text_import');
+});
