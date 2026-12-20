@@ -258,3 +258,36 @@ test('parseScheduleText parses comma-separated Bengali performance schedule with
     ]
   );
 });
+
+test('parseScheduleText parses space-separated date and title entries without dashes or commas', () => {
+  const { events, unrecognizedLines } = parseScheduleText(
+    [
+      '1 jan 2027 deb',
+      'Jan 2 2027 Evening Shoot',
+      '3 jan 2027: Rehearsal Call',
+      '04/01/2027 Patuli Show',
+      '2027-01-05 Studio',
+      '1 jan 2027 rehearsal',
+      '১ জানুয়ারি ২০২৭ দেব'
+    ].join('\n'),
+    { now: new Date('2026-12-20T00:00:00Z') }
+  );
+  assert.deepEqual(unrecognizedLines, []);
+  assert.deepEqual(
+    events.map((e) => [e.shoot_date, e.title]),
+    [
+      ['2027-01-01', 'deb (2027)'],
+      ['2027-01-01', 'Deb (2027)'],
+      ['2027-01-01', 'rehearsal (2027)'],
+      ['2027-01-02', 'Evening Shoot (2027)'],
+      ['2027-01-03', 'Rehearsal Call (2027)'],
+      ['2027-01-04', 'Patuli Show (2027)'],
+      ['2027-01-05', 'Studio (2027)']
+    ]
+  );
+
+  assert.throws(
+    () => parseScheduleText('15 may be rescheduled', { now: new Date('2026-12-20T00:00:00Z') }),
+    /dated schedule entries/i
+  );
+});
