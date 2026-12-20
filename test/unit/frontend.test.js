@@ -839,6 +839,78 @@ test('CalendarImportCard formats date ranges and event schedules cleanly', async
   );
 });
 
+test('CalendarImportCard.previewText enables Import Selected button immediately on load when rows are checked', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const els = {
+    '#cal-import-text': { value: '29 Dec 2027 — Sonarpur — Show', disabled: false },
+    '#cal-import-range': { value: 'recent30' },
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-text': { disabled: false },
+    '#btn-cal-import-apply': { disabled: true, textContent: 'Import Selected' },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-import-check:checked') return [];
+        const matches = [...this.innerHTML.matchAll(/class="cal-import-check" data-uid="([^"]+)" checked/g)];
+        return matches.map((m) => ({ dataset: { uid: m[1] } }));
+      }
+    },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {} } },
+      body: { classList: { add() {}, remove() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 1, duplicates: 0, updated: 0 },
+            events: [
+              { uid: 'ev-1', status: 'new', title: 'Show (Sonarpur, 2027)', shoot_date: '2027-12-29', possibleDuplicate: false, sameDateEntries: [] }
+            ]
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {} }
+    });
+    await card.previewText();
+    assert.equal(card.busy, false);
+    assert.equal(els['#btn-cal-import-apply'].textContent, 'Import Selected (1)');
+    assert.equal(els['#btn-cal-import-apply'].disabled, false, 'Import Selected must be enabled right after preview loads');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
 test('the event bus supports unsubscription', async () => {
   const { EventBus } = await load('core/events.js');
   const bus = new EventBus();

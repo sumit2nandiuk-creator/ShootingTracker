@@ -780,6 +780,7 @@ export class CalendarImportCard {
       const el = $(`#${id}`);
       if (el) el.disabled = busy;
     }
+    this.#syncApplyCount();
   }
 
   #notify(message) {

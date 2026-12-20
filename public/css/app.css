@@ -1368,16 +1368,60 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 }
 .cal-import-disconnect { padding: 4px 8px; font-size: 12px; color: var(--red); }
 .cal-import-guide { margin-top: 12px; margin-bottom: 0; }
-.cal-import-summary { margin: 0 0 8px; line-height: 1.45; }
-.cal-import-select-bar { display: flex; gap: 6px; margin-bottom: 8px; }
+#cal-import-modal {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+#cal-import-modal .cal-import-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+#cal-import-modal .modal-head {
+  flex: none;
+  padding-top: calc(14px + env(safe-area-inset-top));
+  padding-left: calc(16px + env(safe-area-inset-left));
+  padding-right: calc(16px + env(safe-area-inset-right));
+}
+#cal-import-modal .modal-foot {
+  flex: none;
+  padding-left: calc(16px + env(safe-area-inset-left));
+  padding-right: calc(16px + env(safe-area-inset-right));
+}
+.cal-import-summary {
+  flex: none;
+  margin: 0;
+  padding: 10px calc(16px + env(safe-area-inset-right)) 6px calc(16px + env(safe-area-inset-left));
+  line-height: 1.45;
+}
+.cal-import-select-bar {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0 calc(16px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+}
 .cal-import-select-bar .btn { padding: 4px 10px; font-size: 12px; }
 .cal-import-list {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 52vh;
+  max-height: none;
   overflow-y: auto;
-  padding-right: 2px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px calc(16px + env(safe-area-inset-right)) 14px calc(16px + env(safe-area-inset-left));
 }
 .cal-import-empty { margin: 16px 0; text-align: center; }
 .cal-import-row {
@@ -1495,7 +1539,8 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 }
 .cal-import-edit-foot .btn { padding: 4px 12px; font-size: 12px; }
 .cal-import-unparsed {
-  margin: 0 0 10px;
+  flex: none;
+  margin: 10px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--amber-soft);
