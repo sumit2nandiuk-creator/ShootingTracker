@@ -702,7 +702,7 @@ test('CalendarImportService preview forwards unrecognizedLines from pasted text'
   assert.equal(preview.counts.invalid, 1);
 });
 
-test('CalendarImportService lists non-matching existing entries present on the same or overlapping date', async () => {
+test('CalendarImportService lists all existing entries present on the same or overlapping date', async () => {
   const existing = [
     { id: 1, title: 'Wedding Shoot', shoot_date: '2026-12-20', end_date: null, start_time: '11:00', end_time: '14:00', venue: 'Salt Lake', fee: 12000, status: 'planned', dedupe_hash: null, extra: {} },
     { id: 2, title: 'Multi-day Festival', shoot_date: '2026-12-19', end_date: '2026-12-21', start_time: null, end_time: null, venue: 'Park Street', fee: 0, status: 'planned', dedupe_hash: null, extra: {} },
@@ -726,17 +726,16 @@ test('CalendarImportService lists non-matching existing entries present on the s
   const dec21 = preview.events.find((e) => e.shoot_date === '2026-12-21');
   const dec26 = preview.events.find((e) => e.shoot_date === '2026-12-26');
 
-  // On 20 Dec, Tapan Theatre Show (id 3) is the duplicate match, so it is NOT repeated in sameDateEntries,
-  // while Wedding Shoot (id 1) and Multi-day Festival (id 2) ARE shown!
+  // On 20 Dec, ALL existing entries on that date are shown, including Tapan Theatre Show (id 3)
   assert.equal(dec20.possibleDuplicate, true);
   assert.equal(dec20.duplicateMatchTitle, 'Tapan Theatre Show');
-  assert.deepEqual(dec20.sameDateEntries.map((e) => e.id), [1, 2]);
+  assert.deepEqual(dec20.sameDateEntries.map((e) => e.id), [1, 3, 2]);
 
-  // On 21 Dec, Shesh Proshno is NOT a duplicate, and Multi-day Festival (id 2) still overlaps!
+  // On 21 Dec, Shesh Proshno is NOT a duplicate, and Multi-day Festival (id 2) still overlaps
   assert.equal(dec21.possibleDuplicate, false);
   assert.deepEqual(dec21.sameDateEntries.map((e) => e.id), [2]);
 
-  // On 26 Dec, nothing else exists on that date
+  // On 26 Dec, nothing exists on that date
   assert.deepEqual(dec26.sameDateEntries, []);
   assert.equal(preview.counts.sameDate, 2);
 });
