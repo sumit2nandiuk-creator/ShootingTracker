@@ -1,5 +1,5 @@
 import { $, $$, escapeHtml, text } from '../core/dom.js';
-import { dayKey, formatDate, formatMoney, formatTime } from '../core/format.js';
+import { dayKey, formatDate, formatLongDateWithDay, formatMoney, formatTime } from '../core/format.js';
 import { appStatus, paymentLabel, statusPill } from '../domain/shoot-status.js';
 import { closeOverlay, openOverlay } from '../core/motion.js';
 
@@ -36,6 +36,8 @@ export class ShootDrawer {
 
   open() {
     this.element.scrollTop = 0;   // never inherit the last visit's scroll
+    const body = this.element.querySelector('.drawer-body');
+    if (body) body.scrollTop = 0;
     openOverlay(this.backdrop);
   }
 
@@ -51,7 +53,7 @@ export class ShootDrawer {
     try {
       shoot = await this.api.getShoot(id);
     } catch (error) {
-      this.element.innerHTML = `<div class="empty">Could not load entry: ${escapeHtml(error.message)}</div>`;
+      this.element.innerHTML = `<div class="drawer-body"><div class="empty">Could not load entry: ${escapeHtml(error.message)}</div></div>`;
       return;
     }
 
@@ -69,20 +71,22 @@ export class ShootDrawer {
   /** The "+N more" panel for a calendar day. */
   showDay(dateKey, shoots) {
     this.element.innerHTML = `
-    ${drawerHead(formatDate(dateKey), `${shoots.length} entr${shoots.length === 1 ? 'y' : 'ies'} on this day`)}
-    ${shoots
-      .map(
-        (shoot) => `
-      <div class="pay-row" data-id="${shoot.id}" style="cursor:pointer">
-        ${statusPill(shoot.status)}
-        <span>${escapeHtml(shoot.title)}</span>
-        <span class="amt">${formatMoney(shoot.fee)}</span>
-      </div>`
-      )
-      .join('')}
-    <div class="drawer-actions">
-      <button class="btn btn-primary" id="dp-add">+ Add Entry on ${formatDate(dateKey)}</button>
-      <button class="btn btn-ghost" data-close>Close</button>
+    ${drawerHead(formatLongDateWithDay(dateKey), `${shoots.length} entr${shoots.length === 1 ? 'y' : 'ies'} on this day`)}
+    <div class="drawer-body">
+      ${shoots
+        .map(
+          (shoot) => `
+        <div class="pay-row" data-id="${shoot.id}" style="cursor:pointer">
+          ${statusPill(shoot.status)}
+          <span>${escapeHtml(shoot.title)}</span>
+          <span class="amt">${formatMoney(shoot.fee)}</span>
+        </div>`
+        )
+        .join('')}
+      <div class="drawer-actions">
+        <button class="btn btn-primary" id="dp-add">+ Add Entry on ${formatDate(dateKey)}</button>
+        <button class="btn btn-ghost" data-close>Close</button>
+      </div>
     </div>`;
     this.open();
 
@@ -119,48 +123,50 @@ export class ShootDrawer {
       .join('');
 
     const subtitle =
-      formatDate(shoot.shoot_date) +
-      (shoot.end_date && shoot.end_date !== shoot.shoot_date ? ` → ${formatDate(shoot.end_date)}` : '') +
+      formatLongDateWithDay(shoot.shoot_date) +
+      (shoot.end_date && shoot.end_date !== shoot.shoot_date ? ` → ${formatLongDateWithDay(shoot.end_date)}` : '') +
       (shoot.start_time ? ` · ${formatTime(shoot.start_time)}` : '');
 
     return `
       ${drawerHead(escapeHtml(shoot.title), subtitle, `${statusPill(shoot.status)}<span class="pill ${shoot.payment_status}">${escapeHtml(paymentLabel(shoot.payment_status))}</span>`)}
-      ${detailRows ? `<div class="section"><h4>Details</h4><div class="kv kv-lead">${detailRows}</div></div>` : ''}
-      ${shoot.notes ? `<div class="section"><h4>Notes</h4><div>${escapeHtml(shoot.notes)}</div></div>` : ''}
-      ${extraRows ? `<div class="section"><h4>Extra Fields (From Import)</h4><div class="kv">${extraRows}</div></div>` : ''}
-      <div class="section"><h4>Payment</h4>
-        <div class="pay-list">
-          ${(shoot.payments || [])
-            .map(
-              (payment) => `
-            <div class="pay-row">
-              <span class="muted small">${formatDate(payment.paid_on)}</span>
-              <span>${[payment.method, payment.note].filter(Boolean).map(escapeHtml).join(' <span class="muted small">· </span>')}</span>
-              <span class="amt">${formatMoney(payment.amount)}</span>
-              <button data-pay-id="${payment.id}" title="Delete payment">✕</button>
-            </div>`
-            )
-            .join('') || `<div class="muted small">${fee ? 'Nothing collected yet.' : 'Set an expected amount to start collecting.'}</div>`}
+      <div class="drawer-body">
+        ${detailRows ? `<div class="section"><h4>Details</h4><div class="kv kv-lead">${detailRows}</div></div>` : ''}
+        ${shoot.notes ? `<div class="section"><h4>Notes</h4><div>${escapeHtml(shoot.notes)}</div></div>` : ''}
+        ${extraRows ? `<div class="section"><h4>Extra Fields (From Import)</h4><div class="kv">${extraRows}</div></div>` : ''}
+        <div class="section"><h4>Payment</h4>
+          <div class="pay-list">
+            ${(shoot.payments || [])
+              .map(
+                (payment) => `
+              <div class="pay-row">
+                <span class="muted small">${formatDate(payment.paid_on)}</span>
+                <span>${[payment.method, payment.note].filter(Boolean).map(escapeHtml).join(' <span class="muted small">· </span>')}</span>
+                <span class="amt">${formatMoney(payment.amount)}</span>
+                <button data-pay-id="${payment.id}" title="Delete payment">✕</button>
+              </div>`
+              )
+              .join('') || `<div class="muted small">${fee ? 'Nothing collected yet.' : 'Set an expected amount to start collecting.'}</div>`}
+          </div>
+          <div class="pay-total">Collected <b style="color:var(--green)">${formatMoney(paid)}</b> of ${formatMoney(fee)} (${fee ? Math.round((paid / fee) * 100) : 0}%)</div>
+          <div class="quick-actions">
+            <button class="btn btn-settle${completed ? ' is-on' : ''}" id="mark-complete" aria-pressed="${completed}"
+                    title="${completed ? 'Completed — tap to move it back to planned' : 'Mark this entry complete'}">
+              ${completed ? TICK : BOX}
+              ${completed ? 'Completed' : 'Mark Complete'}
+            </button>
+            <button class="btn btn-settle${settled ? ' is-on' : ''}" id="pay-mark" aria-pressed="${settled}" ${fee ? '' : 'disabled'}
+                    title="${settled ? 'Paid — tap to undo the last payment' : fee ? `Collect ${formatMoney(balance)}` : 'Set an amount first'}">
+              ${settled ? TICK : BOX}
+              ${settled ? 'Paid' : 'Mark Paid'}
+            </button>
+          </div>
+          <div class="muted small pay-hint">${!fee ? 'Set an amount for this entry first — then it can be marked paid.' : settled ? 'Paid in full — tap Paid again to undo the last payment.' : `Books the remaining ${formatMoney(balance)} as collected today.`}</div>
         </div>
-        <div class="pay-total">Collected <b style="color:var(--green)">${formatMoney(paid)}</b> of ${formatMoney(fee)} (${fee ? Math.round((paid / fee) * 100) : 0}%)</div>
-        <div class="quick-actions">
-          <button class="btn btn-settle${completed ? ' is-on' : ''}" id="mark-complete" aria-pressed="${completed}"
-                  title="${completed ? 'Completed — tap to move it back to planned' : 'Mark this entry complete'}">
-            ${completed ? TICK : BOX}
-            ${completed ? 'Completed' : 'Mark Complete'}
-          </button>
-          <button class="btn btn-settle${settled ? ' is-on' : ''}" id="pay-mark" aria-pressed="${settled}" ${fee ? '' : 'disabled'}
-                  title="${settled ? 'Paid — tap to undo the last payment' : fee ? `Collect ${formatMoney(balance)}` : 'Set an amount first'}">
-            ${settled ? TICK : BOX}
-            ${settled ? 'Paid' : 'Mark Paid'}
-          </button>
+        <div class="drawer-actions">
+          <button class="btn" id="dr-edit">✏️ Edit</button>
+          <button class="btn btn-danger" id="dr-delete">🗑 Delete</button>
+          <button class="btn btn-ghost" data-close>Close</button>
         </div>
-        <div class="muted small pay-hint">${!fee ? 'Set an amount for this entry first — then it can be marked paid.' : settled ? 'Paid in full — tap Paid again to undo the last payment.' : `Books the remaining ${formatMoney(balance)} as collected today.`}</div>
-      </div>
-      <div class="drawer-actions">
-        <button class="btn" id="dr-edit">✏️ Edit</button>
-        <button class="btn btn-danger" id="dr-delete">🗑 Delete</button>
-        <button class="btn btn-ghost" data-close>Close</button>
       </div>`;
   }
 
