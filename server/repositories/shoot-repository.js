@@ -194,15 +194,20 @@ class ShootRepository {
   }
 
   /**
-   * Insert a new shoot imported from an external `.ics` calendar URL.
+   * Insert a new shoot imported from an external `.ics` calendar URL, file, or
+   * pasted schedule (with optional user-edited fee, status, or coordinator from
+   * the preview popup).
    *
    * @returns {Promise<number|null>}
    */
   async insertCalendarShoot(record, executor = this.database) {
+    const fee = record.fee === undefined || record.fee === null ? 0 : Number(record.fee);
+    const status = record.status === 'completed' ? 'completed' : 'planned';
+    const coordinatorId = record.coordinator_id ? Number(record.coordinator_id) : null;
     const result = await executor.query(
       `INSERT INTO shoots (title, shoot_date, end_date, start_time, end_time,
-                           venue, notes, fee, status, owner_id, extra, dedupe_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,0,'planned',$8,$9::jsonb,$10)
+                           venue, notes, fee, status, coordinator_id, owner_id, extra, dedupe_hash)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)
        ON CONFLICT (dedupe_hash) DO NOTHING
        RETURNING id`,
       [
@@ -213,6 +218,9 @@ class ShootRepository {
         record.end_time || null,
         record.venue || null,
         record.notes || null,
+        Number.isFinite(fee) && fee >= 0 ? fee : 0,
+        status,
+        coordinatorId,
         Number(record.owner_id),
         JSON.stringify(record.extra || {}),
         record.dedupe_hash
@@ -222,34 +230,52 @@ class ShootRepository {
   }
 
   /**
-   * Update ONLY calendar-owned fields on an already-linked shoot — never touches
-   * fee, payments, coordinator, client name, or status.
+   * Update calendar-owned fields on an already-linked shoot. Leaves fee,
+   * coordinator, and status untouched unless the user explicitly supplied an
+   * override for them in the preview popup.
    */
   async updateCalendarShoot(id, ownerId, fields, executor = this.database) {
+    const sets = [
+      'title = $3',
+      'shoot_date = $4',
+      'end_date = $5',
+      'start_time = $6',
+      'end_time = $7',
+      'venue = $8',
+      'notes = $9',
+      `extra = COALESCE(extra, '{}'::jsonb) || $10::jsonb`
+    ];
+    const params = [
+      Number(id),
+      Number(ownerId),
+      fields.title,
+      fields.shoot_date,
+      fields.end_date || null,
+      fields.start_time || null,
+      fields.end_time || null,
+      fields.venue || null,
+      fields.notes || null,
+      JSON.stringify(fields.extraPatch || {})
+    ];
+    if (fields.fee !== undefined) {
+      params.push(Number(fields.fee));
+      sets.push(`fee = $${params.length}`);
+    }
+    if (fields.status !== undefined) {
+      params.push(fields.status === 'completed' ? 'completed' : 'planned');
+      sets.push(`status = $${params.length}`);
+    }
+    if (fields.coordinator_id !== undefined) {
+      params.push(fields.coordinator_id ? Number(fields.coordinator_id) : null);
+      sets.push(`coordinator_id = $${params.length}`);
+    }
+
     const result = await executor.query(
       `UPDATE shoots
-       SET title = $3,
-           shoot_date = $4,
-           end_date = $5,
-           start_time = $6,
-           end_time = $7,
-           venue = $8,
-           notes = $9,
-           extra = COALESCE(extra, '{}'::jsonb) || $10::jsonb
+       SET ${sets.join(', ')}
        WHERE id = $1 AND owner_id = $2
        RETURNING id`,
-      [
-        Number(id),
-        Number(ownerId),
-        fields.title,
-        fields.shoot_date,
-        fields.end_date || null,
-        fields.start_time || null,
-        fields.end_time || null,
-        fields.venue || null,
-        fields.notes || null,
-        JSON.stringify(fields.extraPatch || {})
-      ]
+      params
     );
     return result.rowCount > 0;
   }

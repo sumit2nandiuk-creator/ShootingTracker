@@ -74,6 +74,7 @@ function createCalendarImportRouter({ calendarImportService }) {
       res.json(
         await calendarImportService.apply(req.scope, {
           selectedUids: body.selectedUids,
+          overrides: body.overrides,
           sourceUrl: body.sourceUrl,
           icsContent: body.icsContent,
           scheduleText: body.scheduleText,
