@@ -339,3 +339,119 @@ test('CalendarImportService previews and imports uploaded .ics content without t
     ValidationError
   );
 });
+
+test('CalendarImportService detects already-present fuzzy duplicates and intra-file duplicates without false positives', async () => {
+  const existing = [
+    { id: 10, title: 'Tapan Theatre Show', shoot_date: '2026-12-20', end_date: null, start_time: null, venue: null, dedupe_hash: null, extra: {} },
+    { id: 11, title: 'Shesh Proshno', shoot_date: '2026-12-21', end_date: '2026-12-22', start_time: null, venue: null, dedupe_hash: null, extra: {} },
+    { id: 12, title: 'Evening Event', shoot_date: '2026-12-25', end_date: null, start_time: '18:30:00', venue: null, dedupe_hash: null, extra: {} }
+  ];
+  const inserted = [];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: {
+      findForCalendarCompare: async () => existing,
+      insertCalendarShoot: async (payload) => {
+        inserted.push(payload);
+        return inserted.length;
+      },
+      updateCalendarShoot: async () => false
+    },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Test//Test//EN',
+    // Matches existing #10 via venue <-> title cross-match
+    'BEGIN:VEVENT',
+    'UID:u-tapan',
+    'DTSTART;TZID=Asia/Kolkata:20261220T184500',
+    'SUMMARY:Cholo Potol Tuli',
+    'LOCATION:Tapan Theatre',
+    'END:VEVENT',
+    // Matches existing multi-day #11 via core title similarity on overlapping date
+    'BEGIN:VEVENT',
+    'UID:u-shesh-reh',
+    'DTSTART;VALUE=DATE:20261222',
+    'DTEND;VALUE=DATE:20261223',
+    'SUMMARY:Rehearsal: Shesh Proshno',
+    'END:VEVENT',
+    // Matches existing #12 via same date & start time
+    'BEGIN:VEVENT',
+    'UID:u-time-clash',
+    'DTSTART;TZID=Asia/Kolkata:20261225T183000',
+    'SUMMARY:Different Title',
+    'END:VEVENT',
+    // Distinct double-header at Academy (MUST NOT be flagged)
+    'BEGIN:VEVENT',
+    'UID:u-acad-1',
+    'DTSTART;TZID=Asia/Kolkata:20270101T150000',
+    'SUMMARY:Shesh Proshno',
+    'LOCATION:Academy',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:u-acad-2',
+    'DTSTART;TZID=Asia/Kolkata:20270101T183000',
+    'SUMMARY:Dudh Kheyechhe Myao',
+    'LOCATION:Academy',
+    'END:VEVENT',
+    // Intra-file duplicate (different UID, same date & title)
+    'BEGIN:VEVENT',
+    'UID:u-birati-1',
+    'DTSTART;TZID=Asia/Kolkata:20270117T183000',
+    'SUMMARY:Dudh Kheyechhe Myao',
+    'LOCATION:Birati',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:u-birati-2',
+    'DTSTART;TZID=Asia/Kolkata:20270117T183000',
+    'SUMMARY:Dudh Kheyechhe Myao',
+    'LOCATION:Birati',
+    'END:VEVENT',
+    // Intra-file exact duplicate UID
+    'BEGIN:VEVENT',
+    'UID:u-same-uid',
+    'DTSTART;VALUE=DATE:20270120',
+    'DTEND;VALUE=DATE:20270121',
+    'SUMMARY:Unique Rehearsal',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:u-same-uid',
+    'DTSTART;VALUE=DATE:20270120',
+    'DTEND;VALUE=DATE:20270121',
+    'SUMMARY:Unique Rehearsal',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const scope = DataScope.forSelf(1);
+  const preview = await service.preview(scope, { icsContent: ics, fromDate: '2026-12-20' });
+  assert.equal(preview.counts.existingDuplicates, 3);
+  assert.equal(preview.counts.fileDuplicates, 2);
+  assert.equal(preview.counts.duplicates, 5);
+
+  const byUid = (uid) => preview.events.filter((e) => e.uid === uid);
+  assert.equal(byUid('u-tapan')[0].duplicateSource, 'existing');
+  assert.equal(byUid('u-tapan')[0].duplicateMatchTitle, 'Tapan Theatre Show');
+  assert.equal(byUid('u-shesh-reh')[0].duplicateSource, 'existing');
+  assert.equal(byUid('u-time-clash')[0].duplicateSource, 'existing');
+
+  assert.equal(byUid('u-acad-1')[0].possibleDuplicate, false);
+  assert.equal(byUid('u-acad-2')[0].possibleDuplicate, false);
+
+  assert.equal(byUid('u-birati-1')[0].possibleDuplicate, false);
+  assert.equal(byUid('u-birati-2')[0].duplicateSource, 'file');
+
+  const sameUidRows = byUid('u-same-uid');
+  assert.equal(sameUidRows.length, 2);
+  assert.equal(sameUidRows[0].possibleDuplicate, false);
+  assert.equal(sameUidRows[1].duplicateSource, 'file');
+
+  // Applying u-same-uid inserts only once despite duplicate VEVENT in the file
+  const res = await service.apply(scope, { selectedUids: ['u-same-uid'], icsContent: ics, fromDate: '2026-12-20' });
+  assert.equal(res.added, 1);
+  assert.equal(res.skipped, 1);
+  assert.equal(inserted.length, 1);
+});

@@ -110,6 +110,121 @@ function calendarDedupeHash(ownerId, uid) {
 }
 
 /** Build a normalized comparison key for catching probable manual duplicates. */
+const GENERIC_TITLE_TOKENS = new Set([
+  'the', 'and', 'for', 'with', 'show', 'rehearsal', 'shoot', 'event',
+  'afternoon', 'evening', 'morning', 'invited', 'day', 'night', 'part',
+  'at', 'on', 'in', 'of', 'to', 'by', 'from', 'new', 'test', 'session'
+]);
+
+const GENERIC_VENUE_TOKENS = new Set([
+  ...GENERIC_TITLE_TOKENS,
+  'studio', 'hall', 'theatre', 'theater', 'stage', 'room', 'home',
+  'office', 'ground', 'club', 'park', 'auditorium', 'venue', 'place'
+]);
+
+function normPhrase(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function normTimeHHMM(value) {
+  return value ? String(value).slice(0, 5) : '';
+}
+
+/** Check whether two shoot date ranges (`shoot_date`..`end_date`) overlap. */
+function datesOverlap(a, b) {
+  const aStart = String(a && a.shoot_date || '').slice(0, 10);
+  const bStart = String(b && b.shoot_date || '').slice(0, 10);
+  if (!aStart || !bStart) return false;
+  const aEndRaw = String(a && a.end_date || '').slice(0, 10);
+  const bEndRaw = String(b && b.end_date || '').slice(0, 10);
+  const aEnd = aEndRaw >= aStart ? aEndRaw : aStart;
+  const bEnd = bEndRaw >= bStart ? bEndRaw : bStart;
+  return aStart <= bEnd && bStart <= aEnd;
+}
+
+/** Extract meaningful lowercase alphanumeric tokens for fuzzy duplicate detection. */
+function normalizeMatchTokens(value, stopWords = GENERIC_TITLE_TOKENS) {
+  const phrase = normPhrase(value);
+  if (!phrase) return [];
+  return [...new Set(phrase.split(' ').filter((tok) => tok.length >= 2 && !stopWords.has(tok)))];
+}
+
+function venueMatchesTitle(venue, title) {
+  const venueAll = normalizeMatchTokens(venue, GENERIC_TITLE_TOKENS);
+  if (!venueAll.length) return false;
+  const titleSet = new Set(normalizeMatchTokens(title, GENERIC_TITLE_TOKENS));
+  if (!titleSet.size) return false;
+  if (!venueAll.every((tok) => titleSet.has(tok))) return false;
+  if (venueAll.length >= 2) return true;
+  const single = venueAll[0];
+  return single.length >= 4 && !GENERIC_VENUE_TOKENS.has(single);
+}
+
+/**
+ * Find whether an incoming event looks like a duplicate of any candidate in
+ * `pool` (either existing shoots in the database or earlier events in the same
+ * `.ics` file).
+ *
+ * Returns `{ match, reason, exactUid }` or `null`.
+ */
+function findDuplicateMatch(incoming, pool, { checkUid = false } = {}) {
+  if (!incoming || !Array.isArray(pool) || !pool.length) return null;
+
+  if (checkUid && incoming.uid) {
+    const uidMatch = pool.find((item) => item && item.uid && String(item.uid) === String(incoming.uid));
+    if (uidMatch) {
+      return { match: uidMatch, reason: 'Same event ID appears twice in file', exactUid: true };
+    }
+  }
+
+  const inTitlePhrase = normPhrase(incoming.title);
+  const inTime = normTimeHHMM(incoming.start_time);
+  const inTokens = normalizeMatchTokens(incoming.title);
+  const inTokenSet = new Set(inTokens);
+
+  for (const candidate of pool) {
+    if (!candidate || !datesOverlap(incoming, candidate)) continue;
+
+    // 1. Exact normalized title on overlapping date
+    const candTitlePhrase = normPhrase(candidate.title);
+    if (inTitlePhrase && candTitlePhrase && inTitlePhrase === candTitlePhrase) {
+      return { match: candidate, reason: 'Same date & title', exactUid: false };
+    }
+
+    // 2. Same overlapping date & same start time
+    const candTime = normTimeHHMM(candidate.start_time);
+    if (inTime && candTime && inTime === candTime) {
+      return { match: candidate, reason: `Same date & time (${inTime})`, exactUid: false };
+    }
+
+    // 3. Meaningful title token containment or high overlap (e.g. "Shesh Proshno" vs "Rehearsal: Shesh Proshno")
+    const candTokens = normalizeMatchTokens(candidate.title);
+    if (inTokens.length && candTokens.length) {
+      const candSet = new Set(candTokens);
+      let shared = 0;
+      for (const tok of inTokenSet) {
+        if (candSet.has(tok)) shared += 1;
+      }
+      const minLen = Math.min(inTokens.length, candTokens.length);
+      const unionLen = inTokens.length + candTokens.length - shared;
+      const subsetMatch =
+        shared === minLen &&
+        (minLen >= 2 || (inTokens.length === 1 ? inTokens[0].length >= 5 : candTokens[0].length >= 5));
+      const jaccard = unionLen > 0 ? shared / unionLen : 0;
+      if (subsetMatch || jaccard >= 0.6) {
+        return { match: candidate, reason: 'Same date & similar title', exactUid: false };
+      }
+    }
+
+    // 4. Venue ↔ title cross-match (e.g. venue "Tapan Theatre" vs existing title "Tapan Theatre Show")
+    if (venueMatchesTitle(incoming.venue, candidate.title) || venueMatchesTitle(candidate.venue, incoming.title)) {
+      return { match: candidate, reason: 'Same date & matching venue/title', exactUid: false };
+    }
+  }
+
+  return null;
+}
+
 function duplicateTitleKey(shootDate, title) {
   const date = String(shootDate || '').slice(0, 10);
   const normTitle = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -370,5 +485,8 @@ module.exports = {
   isPrivateIpAddress,
   calendarDedupeHash,
   duplicateTitleKey,
+  datesOverlap,
+  normalizeMatchTokens,
+  findDuplicateMatch,
   parseIcsCalendar
 };

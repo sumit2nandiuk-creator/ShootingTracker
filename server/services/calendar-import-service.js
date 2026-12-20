@@ -4,7 +4,7 @@ const dns = require('dns').promises;
 const { ValidationError } = require('../core/errors');
 const {
   calendarDedupeHash,
-  duplicateTitleKey,
+  findDuplicateMatch,
   isPrivateIpAddress,
   normalizeCalendarSourceUrl,
   parseIcsCalendar
@@ -102,6 +102,9 @@ class CalendarImportService {
         new: compared.newCount,
         updated: compared.updatedCount,
         unchanged: compared.unchangedCount,
+        duplicates: compared.duplicateCount,
+        existingDuplicates: compared.existingDuplicateCount,
+        fileDuplicates: compared.fileDuplicateCount,
         cancelled: parsed.cancelledCount,
         selfSkipped: parsed.selfSkippedCount,
         filteredOld: compared.filteredOldCount
@@ -138,9 +141,14 @@ class CalendarImportService {
     let added = 0;
     let updated = 0;
     let skipped = 0;
+    const appliedUids = new Set();
 
     for (const item of compared.items) {
       if (!wanted.has(item.uid)) continue;
+      if (appliedUids.has(item.uid)) {
+        skipped += 1;
+        continue;
+      }
       if (item.status === 'new') {
         const insertedId = await this.shootRepository.insertCalendarShoot({
           title: item.title,
@@ -158,6 +166,7 @@ class CalendarImportService {
             ical_sequence: item.sequence || 0
           }
         });
+        appliedUids.add(item.uid);
         if (insertedId) added += 1;
         else skipped += 1;
       } else if (item.status === 'updated' && item.existingShootId) {
@@ -175,6 +184,7 @@ class CalendarImportService {
             ical_sequence: item.sequence || 0
           }
         });
+        appliedUids.add(item.uid);
         if (ok) updated += 1;
         else skipped += 1;
       } else {
@@ -331,20 +341,23 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
   const minDate = normalizeFromDate(fromDate);
   const byDedupe = new Map();
   const byIcalUid = new Map();
-  const manualKeys = new Set();
+  const existingPool = [];
+  const seenIncoming = [];
 
   for (const row of existingRows || []) {
     if (row.dedupe_hash) byDedupe.set(String(row.dedupe_hash), row);
     const uid = row.extra && typeof row.extra === 'object' ? row.extra.ical_uid : null;
     if (uid) byIcalUid.set(String(uid), row);
-    const dupKey = duplicateTitleKey(row.shoot_date, row.title);
-    if (dupKey) manualKeys.add(dupKey);
+    existingPool.push(row);
   }
 
   const items = [];
   let newCount = 0;
   let updatedCount = 0;
   let unchangedCount = 0;
+  let duplicateCount = 0;
+  let existingDuplicateCount = 0;
+  let fileDuplicateCount = 0;
   let filteredOldCount = 0;
 
   for (const event of events) {
@@ -358,18 +371,34 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
     const match = byIcalUid.get(event.uid) || byDedupe.get(hash) || null;
 
     if (!match) {
-      const possibleDuplicate = manualKeys.has(duplicateTitleKey(event.shoot_date, event.title));
+      // Check against existing shoots in DB first, then earlier events in this same upload.
+      const existingDup = findDuplicateMatch(event, existingPool);
+      const fileDup = existingDup ? null : findDuplicateMatch(event, seenIncoming, { checkUid: true });
+      const dup = existingDup || fileDup;
+      const duplicateSource = existingDup ? 'existing' : fileDup ? 'file' : null;
+
+      if (dup) {
+        duplicateCount += 1;
+        if (duplicateSource === 'existing') existingDuplicateCount += 1;
+        else fileDuplicateCount += 1;
+      }
+
       newCount += 1;
       items.push({
         ...event,
         status: 'new',
-        possibleDuplicate,
+        possibleDuplicate: Boolean(dup),
+        duplicateSource,
+        duplicateReason: dup ? dup.reason : null,
+        duplicateMatchTitle: dup && dup.match ? dup.match.title || null : null,
         existingShootId: null,
         changedFields: []
       });
+      seenIncoming.push(event);
       continue;
     }
 
+    seenIncoming.push(event);
     const changedFields = diffCalendarFields(match, event);
     if (changedFields.length) {
       updatedCount += 1;
@@ -377,6 +406,9 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
         ...event,
         status: 'updated',
         possibleDuplicate: false,
+        duplicateSource: null,
+        duplicateReason: null,
+        duplicateMatchTitle: null,
         existingShootId: match.id,
         changedFields
       });
@@ -386,13 +418,25 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
         ...event,
         status: 'unchanged',
         possibleDuplicate: false,
+        duplicateSource: null,
+        duplicateReason: null,
+        duplicateMatchTitle: null,
         existingShootId: match.id,
         changedFields: []
       });
     }
   }
 
-  return { items, newCount, updatedCount, unchangedCount, filteredOldCount };
+  return {
+    items,
+    newCount,
+    updatedCount,
+    unchangedCount,
+    duplicateCount,
+    existingDuplicateCount,
+    fileDuplicateCount,
+    filteredOldCount
+  };
 }
 
 function diffCalendarFields(existing, incoming) {
