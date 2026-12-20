@@ -263,6 +263,15 @@
           <span class="pill owner" id="profile-role">Member</span>
         </div>
       </div>
+      <div class="card" id="paste-schedule-card">
+        <div class="card-head">
+          <h3>Paste Schedule</h3>
+          <span class="muted small">English or Bengali</span>
+        </div>
+        <label class="viewing-label" for="cal-import-text">Paste WhatsApp / text schedule (English or Bengali)</label>
+        <textarea id="cal-import-text" class="cal-import-textarea" rows="5" placeholder="Paste your WhatsApp schedule message in English or Bengali…&#10;Examples:&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;২৯-শো-সোনারপুর, দুধ খেয়েছে ম্যাঁও"></textarea>
+        <button id="btn-cal-import-text" class="btn btn-primary cal-import-upload-btn" type="button">Preview Pasted Schedule</button>
+      </div>
       <div class="card" id="viewing-card" hidden>
         <div class="card-head"><h3>Viewing</h3><span class="muted small">Owner only</span></div>
         <label class="viewing-label" for="viewing-select">Whose data do you want to see?</label>
@@ -354,10 +363,6 @@
         <div class="cal-import-or" aria-hidden="true"><span>or</span></div>
         <input id="cal-import-file" type="file" accept=".ics,text/calendar" hidden />
         <button id="btn-cal-import-upload" class="btn cal-import-upload-btn" type="button">Upload .ics File</button>
-        <div class="cal-import-or" aria-hidden="true"><span>or</span></div>
-        <label class="viewing-label" for="cal-import-text">Paste WhatsApp / text schedule (English or Bengali)</label>
-        <textarea id="cal-import-text" class="cal-import-textarea" rows="5" placeholder="Paste your WhatsApp schedule message in English or Bengali…&#10;Examples:&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;২৯-শো-সোনারপুর, দুধ খেয়েছে ম্যাঁও"></textarea>
-        <button id="btn-cal-import-text" class="btn cal-import-upload-btn" type="button">Preview Pasted Schedule</button>
         <div id="cal-import-saved-actions" class="cal-import-saved-footer" hidden>
           <span class="muted small" id="cal-import-meta"></span>
           <button id="btn-cal-import-disconnect" class="btn btn-ghost cal-import-disconnect" type="button">Disconnect</button>
