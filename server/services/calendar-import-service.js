@@ -9,6 +9,7 @@ const {
   normalizeCalendarSourceUrl,
   parseIcsCalendar
 } = require('../domain/ics-parser');
+const { parseScheduleText } = require('../domain/schedule-text-parser');
 
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_ICS_BYTES = 2 * 1024 * 1024; // 2 MB safety ceiling
@@ -77,24 +78,27 @@ class CalendarImportService {
   }
 
   /**
-   * Fetch a remote `.ics` link — or parse an uploaded `.ics` file payload —
-   * and compare it against existing shoots without writing anything.
+   * Fetch a remote `.ics` link — or parse an uploaded `.ics` file or pasted
+   * WhatsApp/text schedule — and compare it against existing shoots without
+   * writing anything.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ sourceUrl?: string, icsContent?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
    */
-  async preview(scope, { sourceUrl, icsContent, fromDate = null, selfHosts = [] } = {}) {
+  async preview(scope, { sourceUrl, icsContent, scheduleText, fromDate = null, selfHosts = [] } = {}) {
     await this.schemaInitializer.ensureApplied();
-    const isFile = typeof icsContent === 'string' && icsContent.length > 0;
-    const url = isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
-    const icsText = isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts);
-    const parsed = this.#parseOrThrow(icsText);
+    const isText = typeof scheduleText === 'string' && scheduleText.trim().length > 0;
+    const isFile = !isText && typeof icsContent === 'string' && icsContent.length > 0;
+    const url = isText || isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
+    const parsed = isText
+      ? this.#parseTextOrThrow(scheduleText)
+      : this.#parseOrThrow(isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts));
     const existing = await this.shootRepository.findForCalendarCompare(scope.targetId);
     const compared = compareEvents(parsed.events, existing, { ownerId: scope.targetId, fromDate });
 
     return {
       sourceUrl: url,
-      sourceType: isFile ? 'file' : 'url',
+      sourceType: isText ? 'text' : isFile ? 'file' : 'url',
       fromDate: normalizeFromDate(fromDate),
       events: compared.items,
       counts: {
@@ -114,13 +118,13 @@ class CalendarImportService {
 
   /**
    * Re-fetch the saved (or supplied) `.ics` link — or parse an uploaded `.ics`
-   * file payload — and apply ONLY the events selected by UID in the preview
-   * modal.
+   * file or pasted schedule text — and apply ONLY the events selected by UID
+   * in the preview modal.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ selectedUids?: string[], sourceUrl?: string, icsContent?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ selectedUids?: string[], sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
    */
-  async apply(scope, { selectedUids = [], sourceUrl, icsContent, fromDate = null, selfHosts = [] } = {}) {
+  async apply(scope, { selectedUids = [], sourceUrl, icsContent, scheduleText, fromDate = null, selfHosts = [] } = {}) {
     if (!Array.isArray(selectedUids) || !selectedUids.length) {
       throw new ValidationError('Select at least one calendar event to import');
     }
@@ -130,11 +134,13 @@ class CalendarImportService {
     }
 
     await this.schemaInitializer.ensureApplied();
-    const isFile = typeof icsContent === 'string' && icsContent.length > 0;
-    const url = isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
-    const icsText = isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts);
-    const icalSource = isFile ? 'calendar_file' : 'calendar_url';
-    const parsed = this.#parseOrThrow(icsText);
+    const isText = typeof scheduleText === 'string' && scheduleText.trim().length > 0;
+    const isFile = !isText && typeof icsContent === 'string' && icsContent.length > 0;
+    const url = isText || isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
+    const icalSource = isText ? 'text_import' : isFile ? 'calendar_file' : 'calendar_url';
+    const parsed = isText
+      ? this.#parseTextOrThrow(scheduleText)
+      : this.#parseOrThrow(isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts));
     const existing = await this.shootRepository.findForCalendarCompare(scope.targetId);
     const compared = compareEvents(parsed.events, existing, { ownerId: scope.targetId, fromDate });
 
@@ -194,7 +200,7 @@ class CalendarImportService {
 
     const summary = { added, updated, skipped };
     let savedRow = await this.calendarImportRepository.findByOwnerId(scope.targetId);
-    if (!isFile && savedRow && savedRow.source_url === url) {
+    if (!isText && !isFile && savedRow && savedRow.source_url === url) {
       savedRow = await this.calendarImportRepository.recordSync(scope.targetId, { summary });
     }
 
@@ -204,6 +210,14 @@ class CalendarImportService {
       skipped,
       ...presentImportStatus(savedRow)
     };
+  }
+
+  #parseTextOrThrow(text) {
+    try {
+      return parseScheduleText(text);
+    } catch (error) {
+      throw new ValidationError(error.message);
+    }
   }
 
   async #resolveUrl(scope, overrideUrl, selfHosts) {

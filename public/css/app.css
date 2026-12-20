@@ -1337,6 +1337,28 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
   width: 100%;
   justify-content: center;
 }
+.cal-import-textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+}
+.cal-import-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+@media (max-width: 768px) {
+  .cal-import-textarea { font-size: 16px; }
+}
 .cal-import-saved-footer {
   display: flex;
   align-items: center;
