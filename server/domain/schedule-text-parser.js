@@ -227,6 +227,21 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
         else events.push(...produced);
         continue;
       }
+
+      // Single line with space after time ("3:00 pm Shesh Proshno", "6:30 pm Dudh Kheyechhe Myao")
+      const spaceTime = splitLeadingTimeSpace(cleanedLine);
+      if (spaceTime) {
+        const produced = buildEventsFromRest([spaceTime.rest], {
+          date: activeDate,
+          fallbackVenue: activeVenue,
+          sectionKind,
+          forcedTime: spaceTime.timeRange,
+          originalText
+        });
+        if (!produced.length) addUnrecognized(entry, 'Missing event title');
+        else events.push(...produced);
+        continue;
+      }
     }
 
     // 5. Line was not understood — highlight it clearly for the user!
@@ -294,15 +309,24 @@ function coalesceContinuationLines(entries) {
       const looksLikeIncompleteShow =
         /^\d{1,2}(?:\s+[A-Za-z]+(?:\s+20\d{2})?)?\s*[-–—]\s*(?:show|performance|shoot)(?:[,:\s\-–—]+[^,]+)?$/i.test(prev.text) &&
         !/,\s*[^,]+,\s*[^,]+/.test(prev.text);
+      // Wrapped title after a "Date, Venue, Time" line missing its play title (e.g., "10 January, 2027, Patuli, 6:30 pm" + "Cholo Potol Tuli (invited show)")
+      const prevHasDate = Boolean(
+        splitLeadingDateComma(prev.text, { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 }) ||
+        parseDateToken(splitSegments(prev.text)[0] || '', { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 })
+      );
+      const looksLikeTrailingTimeOnly =
+        prevHasDate &&
+        /(?:,\s*|\s+[-–—]\s*)(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d)\s*$/i.test(prev.text);
       const isPlainContinuation =
         !FULL_MONTH_LINE_RE.test(entry.text) &&
         !isSectionHeading(entry.text.replace(/\([^)]*\)/g, '').trim()) &&
+        !isGreetingLine(entry.text) &&
         !startsWithDateOrTime(entry.text, { hasActiveDate: true, hasMonth: true }) &&
         !splitLeadingDateComma(entry.text, { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 }) &&
         !hasPeriodPrefix(entry.text) &&
         !/\s+\/\s+/.test(entry.text);
 
-      if (looksLikeIncompleteShow && isPlainContinuation) {
+      if ((looksLikeIncompleteShow || looksLikeTrailingTimeOnly) && isPlainContinuation) {
         prev.text = `${prev.text}, ${entry.text}`.trim();
         prev.original = `${prev.original} — ${entry.original}`.trim();
         prev.convertedFromBengali = prev.convertedFromBengali || entry.convertedFromBengali;
@@ -315,6 +339,15 @@ function coalesceContinuationLines(entries) {
 }
 
 function splitLeadingDateComma(line, ctx) {
+  // Handle "20 December, 2026, Tapan Theatre, 6:45 pm, Cholo Potol Tuli" first so the year stays with the date.
+  const withYearComma = line.match(/^([^,]+),\s*(20\d{2})\s*,\s*(.+)$/);
+  if (withYearComma) {
+    const combinedDate = `${withYearComma[1].trim()} ${withYearComma[2]}`;
+    const parsedWithYear = parseDateToken(combinedDate, ctx);
+    if (parsedWithYear) {
+      return { datePart: combinedDate, rest: withYearComma[3].trim(), parsedDate: parsedWithYear };
+    }
+  }
   const idx = line.indexOf(',');
   if (idx <= 0) return null;
   const datePart = line.slice(0, idx).trim();
@@ -329,7 +362,39 @@ function isChildTimeLine(line) {
   if (!line) return false;
   const first = splitSegments(line)[0] || '';
   if (splitSegments(line).length >= 2 && Boolean(extractTimeRange(first).startTime)) return true;
-  return Boolean(splitLeadingTimeColon(line));
+  if (splitLeadingTimeColon(line)) return true;
+  return Boolean(splitLeadingTimeSpace(line));
+}
+
+function splitLeadingTimeSpace(line) {
+  const m = String(line || '').match(
+    /^(\d{1,2}(?::\d{2})?\s*(?:am|pm)(?:\s*(?:[-–—]|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm))?|[01]?\d:[0-5]\d|2[0-3]:[0-5]\d)\s+([^\-–—:].*)$/i
+  );
+  if (!m) return null;
+  const timeRange = extractTimeRange(m[1]);
+  if (!timeRange.startTime) return null;
+  const rest = m[2].trim();
+  if (!rest) return null;
+  return { timeRange, rest };
+}
+
+function splitCommasOutsideParens(text) {
+  const parts = [];
+  let current = '';
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    if (ch === ',' && depth === 0) {
+      if (current.trim()) parts.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
 }
 
 function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, forcedTime = null, originalText = null }) {
@@ -388,14 +453,43 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
         titleRaw = timeInfo.remainder.trim();
         extraNotes.push(...notes);
       } else {
-        const { cleaned, notes } = parseParens(working);
-        const timeInfo = extractTimeRange(cleaned);
-        if (timeInfo.startTime && !startTime) {
-          startTime = timeInfo.startTime;
-          endTime = timeInfo.endTime;
+        const commaParts = splitCommasOutsideParens(working);
+        const hasLeadingTime = commaParts.slice(0, -1).some((p) => Boolean(extractTimeRange(p).startTime));
+        if (commaParts.length >= 3 || (commaParts.length === 2 && hasLeadingTime)) {
+          const metaParts = commaParts.slice(0, -1);
+          const titlePart = commaParts[commaParts.length - 1];
+          const venueBits = [];
+          for (const part of metaParts) {
+            const pParens = parseParens(part);
+            extraNotes.push(...pParens.notes);
+            const tInfo = extractTimeRange(pParens.cleaned);
+            if (tInfo.startTime && !startTime) {
+              startTime = tInfo.startTime;
+              endTime = tInfo.endTime;
+            }
+            const cleanPiece = tInfo.remainder.replace(/[,;:\s]+$/g, '').replace(/^[,;:\s]+/g, '').trim();
+            if (cleanPiece) venueBits.push(cleanPiece);
+          }
+          if (venueBits.length) venue = venueBits.join(', ');
+          const { cleaned, notes } = parseParens(titlePart);
+          const titleTime = extractTimeRange(cleaned);
+          if (titleTime.startTime && !startTime) {
+            startTime = titleTime.startTime;
+            endTime = titleTime.endTime;
+          }
+          titleRaw = titleTime.remainder.trim();
+          extraNotes.push(...notes);
+          if (sectionKind === 'show' && !extraNotes.length) extraNotes.push('Show');
+        } else {
+          const { cleaned, notes } = parseParens(working);
+          const timeInfo = extractTimeRange(cleaned);
+          if (timeInfo.startTime && !startTime) {
+            startTime = timeInfo.startTime;
+            endTime = timeInfo.endTime;
+          }
+          titleRaw = timeInfo.remainder.trim();
+          extraNotes.push(...notes);
         }
-        titleRaw = timeInfo.remainder.trim();
-        extraNotes.push(...notes);
       }
     }
   } else {
@@ -547,7 +641,9 @@ function startsWithDateOrTime(line, { hasActiveDate, hasMonth }) {
   if (DMY_TEXT_RE.test(first) || MDY_TEXT_RE.test(first) || ISO_DATE_RE.test(first) || NUMERIC_DATE_RE.test(first)) return true;
   if (hasMonth && BARE_DAY_RE.test(first)) return true;
   if (splitLeadingDateComma(line, { currentMonth: hasMonth ? 1 : null, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 })) return true;
-  if (hasActiveDate && (Boolean(extractTimeRange(first).startTime) || Boolean(splitLeadingTimeColon(line)))) return true;
+  if (hasActiveDate && (Boolean(extractTimeRange(first).startTime) || Boolean(splitLeadingTimeColon(line)) || Boolean(splitLeadingTimeSpace(line)))) {
+    return true;
+  }
   return false;
 }
 

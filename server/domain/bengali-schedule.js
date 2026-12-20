@@ -57,6 +57,9 @@ const BENGALI_GLOSSARY = [
   ['আমন্ত্রিত শো', 'invited show'],
   ['নিমন্ত্রিত শো', 'invited show'],
   ['ইনভাইটেড শো', 'invited show'],
+  ['আমন্ত্রিত', 'invited show'],
+  ['নিমন্ত্রিত', 'invited show'],
+  ['ইনভাইটেড', 'invited show'],
   ['বিস্তারিত', 'detailed'],
   ['থেকে জানতে হবে', 'to confirm'],
   ['কনফার্ম করতে হবে', 'to confirm'],
@@ -99,6 +102,7 @@ const BENGALI_GLOSSARY = [
   ['মধুসূদন', 'Madhusudan'],
   ['সোনারপুর', 'Sonarpur'],
   ['ব্যারাকপুর', 'Barrackpore'],
+  ['বারাকপুর', 'Barrackpore'],
   ['বৈদ্যবাটী', 'Baidyabati'],
   ['বৈদ্যবাটি', 'Baidyabati'],
   ['বিরাটী', 'Birati'],
@@ -234,7 +238,7 @@ function convertBengaliLineToEnglish(rawLine) {
   if (hasRehearsalCue && hasScheduleCue && !/^\d{1,2}\s*[-–—:,]/.test(line)) {
     return 'Rehearsal schedule';
   }
-  const hasShowHeadingCue = /আসন্ন\s*শো|পারফরম্যান্স|প্রদর্শনী|অনুষ্ঠান/.test(line);
+  const hasShowHeadingCue = /আসন্ন\s*শো|আগামী|পারফরম্যান্স|প্রদর্শনী|অনুষ্ঠান|অভিনয়|নাটক|মঞ্চায়ন/.test(line);
   if (hasShowHeadingCue && hasScheduleCue && !/^\d{1,2}\s*[-–—:,]/.test(line)) {
     return 'Upcoming performance schedule';
   }
@@ -359,6 +363,21 @@ function convertBengaliClockPhrases(text) {
       const h = Number(hh);
       if (h < 1 || h > 23) return _;
       return `${h}:00`;
+    }
+  );
+
+  // Bare hyphenated clock time after a comma or dash separator (NOT at line start,
+  // so dates like "31-12" stay untouched): e.g., ", মধুসূদন, ৬-৩০," -> ", মধুসূদন, 6:30 pm,"
+  out = out.replace(
+    /([,—–:]\s*)(\d{1,2})\s*-\s*(\d{2})(?=\s*(?:[,;:/—–]|$))/g,
+    (full, prefix, hh, mm) => {
+      const hour = Number(hh);
+      const min = Number(mm);
+      if (hour < 1 || hour > 23 || min > 59 || min % 5 !== 0) return full;
+      const paddedMin = String(min).padStart(2, '0');
+      // Theatre/show shorthand "6-30", "2-30", "3-00" denotes afternoon/evening (pm).
+      if (hour >= 1 && hour <= 8) return `${prefix}${hour}:${paddedMin} pm`;
+      return `${prefix}${hour}:${paddedMin}`;
     }
   );
 

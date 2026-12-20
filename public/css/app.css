@@ -1420,6 +1420,14 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
 .cal-import-row-main .pdf-check { cursor: pointer; flex: none; margin: 2px 0 0; }
 .cal-import-row-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; flex: none; }
 .cal-import-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cal-import-fee-pill[hidden],
+.cal-import-badge[hidden],
+.cal-import-item-note[hidden],
+.cal-import-samedate-note[hidden],
+.cal-import-edit-panel[hidden],
+.cal-import-unparsed[hidden] {
+  display: none !important;
+}
 .cal-import-fee-pill {
   display: inline-flex;
   align-items: center;

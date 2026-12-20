@@ -214,3 +214,47 @@ test('parseScheduleText highlights unrecognized, invalid, orphan-note, and title
     ]
   );
 });
+
+test('parseScheduleText parses comma-separated Bengali performance schedule with bare times, space-separated child lines, wrapped titles, and invited notes', () => {
+  const perf = [
+    'আগামী অভিনয়ের নতুন তালিকা ',
+    '',
+    '১৩ ডিসেম্বর ২০২৬, একাডেমি, দুপুর ২-৩০, দুধ খেয়েছে ম্যাঁও',
+    '২০ ডিসেম্বর, ২০২৬, তপন থিয়েটার, সন্ধে ৬-৪৫, চলো পটল তুলি ( আমন্ত্রিত )',
+    '২৯ ডিসেম্বর, ২০২৬, সোনারপুর, সন্ধে ৬-৩০, দুধ খেয়েছে ম্যাঁও (আমন্ত্রিত )',
+    '৩১ ডিসেম্বর, ২০২৬, মধুসূদন, ৬-৩০, চলো পটল তুলি',
+    '১ জানুয়ারি, ২০২৭, একাডেমি ',
+    'দুপুর ৩-০০ শেষ প্রশ্ন',
+    'সন্ধে ৬-৩০ দুধ খেয়েছে ম্যাঁও',
+    '১০ জানুয়ারি, ২০২৭, পাটুলি,৬-৩০',
+    'চলো পটল তুলি (আমন্ত্রিত )',
+    '১১ জানুয়ারি, ২০২৭, বারাকপুর, ৬-৩০, দুধ খেয়েছে ম্যাঁও (আমন্ত্রিত )',
+    '১৩ জানুয়ারি, ২০২৭, বৈদ্যবাটী, ৬-৩০, চলো পটল তুলি (আমন্ত্রিত )',
+    '১৭ জানুয়ারি, ২০২৭, বিরাটি, ৬-৩০, দুধ খেয়েছে ম্যাঁও (আমন্ত্রিত )',
+    '২৩ জানুয়ারি, ২০২৭, তপন থিয়েটার, ৬-৩০, চলো পটল তুলি',
+    '১৩ এপ্রিল, ২০২৭, বেহালা শরৎ সদন, ৬-৩০, দুধ খেয়েছে ম্যাঁও (আমন্ত্রিত )'
+  ].join('\n');
+
+  const { events, sourceLanguage, unrecognizedLines } = parseScheduleText(perf, { now: new Date('2026-12-20T00:33:00Z') });
+  assert.equal(sourceLanguage, 'bn');
+  assert.deepEqual(unrecognizedLines, []);
+  assert.equal(events.length, 12);
+
+  assert.deepEqual(
+    events.map((e) => [e.shoot_date, e.start_time, e.title, e.venue, e.notes]),
+    [
+      ['2026-12-13', '14:30', 'Dudh Kheyechhe Myao (Academy, 2026)', 'Academy', 'Show'],
+      ['2026-12-20', '18:45', 'Cholo Potol Tuli (Tapan Theatre, 2026)', 'Tapan Theatre', 'invited show'],
+      ['2026-12-29', '18:30', 'Dudh Kheyechhe Myao (Sonarpur, 2026)', 'Sonarpur', 'invited show'],
+      ['2026-12-31', '18:30', 'Cholo Potol Tuli (Madhusudan, 2026)', 'Madhusudan', 'Show'],
+      ['2027-01-01', '15:00', 'Shesh Proshno (Academy, 2027)', 'Academy', null],
+      ['2027-01-01', '18:30', 'Dudh Kheyechhe Myao (Academy, 2027)', 'Academy', null],
+      ['2027-01-10', '18:30', 'Cholo Potol Tuli (Patuli, 2027)', 'Patuli', 'invited show'],
+      ['2027-01-11', '18:30', 'Dudh Kheyechhe Myao (Barrackpore, 2027)', 'Barrackpore', 'invited show'],
+      ['2027-01-13', '18:30', 'Cholo Potol Tuli (Baidyabati, 2027)', 'Baidyabati', 'invited show'],
+      ['2027-01-17', '18:30', 'Dudh Kheyechhe Myao (Birati, 2027)', 'Birati', 'invited show'],
+      ['2027-01-23', '18:30', 'Cholo Potol Tuli (Tapan Theatre, 2027)', 'Tapan Theatre', 'Show'],
+      ['2027-04-13', '18:30', 'Dudh Kheyechhe Myao (Behala Sarat Sadan, 2027)', 'Behala Sarat Sadan', 'invited show']
+    ]
+  );
+});
