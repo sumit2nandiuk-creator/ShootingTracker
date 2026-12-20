@@ -92,12 +92,7 @@ export class ConfirmDialog {
     this.previousFocus = document.activeElement;
     openOverlay(this.modal);
     document.addEventListener('keydown', this.onKeydown);
-    if (this.amountInput) {
-      this.amountInput.focus();
-      this.amountInput.select();
-    } else {
-      this.confirmButton.focus();
-    }
+    this.cancelButton.focus();
 
     return new Promise((resolve) => {
       this.resolve = resolve;
