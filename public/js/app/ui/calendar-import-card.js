@@ -1,4 +1,5 @@
 import { $, escapeHtml } from '../core/dom.js';
+import { formatMoney } from '../core/format.js';
 import { closeOverlay, openOverlay } from '../core/motion.js';
 
 /**
@@ -14,7 +15,9 @@ export class CalendarImportCard {
     this.status = null;
     this.busy = false;
     this.loadSeq = 0;
-    this.previewState = null; // { events, fromDate, sourceUrl }
+    this.previewState = null; // { events, counts, unrecognizedLines, fromDate, icsContent, scheduleText, sourceLanguage }
+    this.edits = new Map(); // uid -> user-edited override fields
+    this.expandedUids = new Set();
   }
 
   mount() {
@@ -42,9 +45,60 @@ export class CalendarImportCard {
     $('#btn-cal-import-all')?.addEventListener('click', () => this.#setAllSelected(true));
     $('#btn-cal-import-none')?.addEventListener('click', () => this.#setAllSelected(false));
     $('#btn-cal-import-apply')?.addEventListener('click', () => this.applySelected());
-    $('#cal-import-list')?.addEventListener('change', (event) => {
-      if (event.target && event.target.type === 'checkbox') this.#syncApplyCount();
+    const listEl = $('#cal-import-list');
+    listEl?.addEventListener('click', (event) => {
+      const toggleBtn = event.target && event.target.closest ? event.target.closest('[data-edit-toggle]') : null;
+      if (!toggleBtn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const row = toggleBtn.closest('.cal-import-row');
+      if (!row) return;
+      const uid = row.dataset.uid;
+      if (!uid) return;
+      this.#toggleEditPanel(row, uid);
     });
+    listEl?.addEventListener('change', (event) => {
+      const target = event.target;
+      if (!target) return;
+      if (target.type === 'checkbox' && target.classList.contains('cal-import-check')) {
+        this.#syncApplyCount();
+        return;
+      }
+      if (target.dataset && target.dataset.editField) {
+        this.#handleEditFieldInput(target);
+      }
+    });
+    listEl?.addEventListener('input', (event) => {
+      const target = event.target;
+      if (target && target.dataset && target.dataset.editField) {
+        this.#handleEditFieldInput(target);
+      }
+    });
+  }
+
+  /** Local today as YYYY-MM-DD (never UTC-shifted). */
+  static todayYmd(now = new Date()) {
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /** True when an event's last date is strictly before today. */
+  static isPastEvent(event, todayYmd = CalendarImportCard.todayYmd()) {
+    const lastDate = String((event && (event.end_date || event.shoot_date)) || '').slice(0, 10);
+    return Boolean(lastDate && todayYmd && lastDate < todayYmd);
+  }
+
+  /** Validate an optional rupee payment amount string inside the preview popup. */
+  static parseOverrideFee(raw) {
+    const cleaned = String(raw ?? '').replace(/[,₹\s]/g, '').trim();
+    if (!cleaned) return { ok: true, value: undefined };
+    const n = Number(cleaned);
+    if (!Number.isFinite(n) || n < 0 || n > 1e11) {
+      return { ok: false, error: 'Enter a valid non-negative payment amount.' };
+    }
+    return { ok: true, value: Math.round(n * 100) / 100 };
   }
 
   /** Convert the range selector into an inclusive YYYY-MM-DD floor (or null). */
@@ -187,9 +241,12 @@ export class CalendarImportCard {
         this.render(this.status);
       }
       const preview = await this.api.previewCalendarImport({ fromDate });
+      this.edits.clear();
+      this.expandedUids.clear();
       this.previewState = {
         events: preview.events || [],
         counts: preview.counts || {},
+        unrecognizedLines: preview.unrecognizedLines || [],
         fromDate,
         icsContent: null,
         scheduleText: null,
@@ -220,9 +277,12 @@ export class CalendarImportCard {
         throw new Error('The selected .ics file is empty.');
       }
       const preview = await this.api.previewCalendarImport({ icsContent, fromDate });
+      this.edits.clear();
+      this.expandedUids.clear();
       this.previewState = {
         events: preview.events || [],
         counts: preview.counts || {},
+        unrecognizedLines: preview.unrecognizedLines || [],
         fromDate,
         icsContent,
         scheduleText: null,
@@ -250,9 +310,12 @@ export class CalendarImportCard {
     this.#setBusy(true);
     try {
       const preview = await this.api.previewCalendarImport({ scheduleText: raw, fromDate });
+      this.edits.clear();
+      this.expandedUids.clear();
       this.previewState = {
         events: preview.events || [],
         counts: preview.counts || {},
+        unrecognizedLines: preview.unrecognizedLines || [],
         fromDate,
         icsContent: null,
         scheduleText: raw,
@@ -268,7 +331,7 @@ export class CalendarImportCard {
     }
   }
 
-  #renderPreview({ events, counts, sourceLanguage, scheduleText }) {
+  #renderPreview({ events, counts, unrecognizedLines = [], sourceLanguage, scheduleText }) {
     const titleEl = $('#cal-import-modal-title');
     if (titleEl) {
       titleEl.textContent = sourceLanguage === 'bn'
@@ -278,12 +341,16 @@ export class CalendarImportCard {
           : 'Preview Calendar Events';
     }
     const actionable = events.filter((e) => e.status === 'new' || e.status === 'updated');
+    const todayYmd = CalendarImportCard.todayYmd();
+    const pastCount = actionable.filter((e) => CalendarImportCard.isPastEvent(e, todayYmd)).length;
+
     const summaryEl = $('#cal-import-summary');
     if (summaryEl) {
       const notes = [];
       if (sourceLanguage === 'bn') notes.push('Converted from Bengali to English');
       const nonDupNew = Math.max(0, (counts.new || 0) - (counts.duplicates || 0));
       if (nonDupNew) notes.push(`${nonDupNew} new`);
+      if (pastCount) notes.push(`${pastCount} past (unchecked)`);
       if (counts.duplicates) {
         const dupParts = [];
         if (counts.existingDuplicates) dupParts.push(`${counts.existingDuplicates} already in app`);
@@ -294,9 +361,16 @@ export class CalendarImportCard {
       if (counts.unchanged) notes.push(`${counts.unchanged} already synced`);
       if (counts.cancelled) notes.push(`${counts.cancelled} cancelled skipped`);
       if (counts.selfSkipped) notes.push(`${counts.selfSkipped} Income Tracker event${counts.selfSkipped === 1 ? '' : 's'} skipped`);
+      if (unrecognizedLines.length) {
+        notes.push(`${unrecognizedLines.length} line${unrecognizedLines.length === 1 ? '' : 's'} unrecognized`);
+      } else if (counts.invalid) {
+        notes.push(`${counts.invalid} invalid skipped`);
+      }
       if (counts.filteredOld) notes.push(`${counts.filteredOld} older hidden`);
       summaryEl.textContent = notes.length ? notes.join(' · ') : 'No events found in this calendar.';
     }
+
+    this.#renderUnparsed(unrecognizedLines);
 
     const listEl = $('#cal-import-list');
     if (!listEl) return;
@@ -308,9 +382,14 @@ export class CalendarImportCard {
 
     listEl.innerHTML = actionable
       .map((event) => {
+        const uidAttr = escapeHtml(event.uid);
+        const eff = this.#effectiveEvent(event);
+        const isPast = CalendarImportCard.isPastEvent(event, todayYmd);
         const isFileDup = event.possibleDuplicate && event.duplicateSource === 'file';
         const isTextSource = Boolean(this.previewState?.scheduleText);
-        const checked = event.status === 'updated' || (event.status === 'new' && !event.possibleDuplicate);
+        const isEdited = this.edits.has(event.uid);
+        const isExpanded = this.expandedUids.has(event.uid);
+        const checked = !isPast && (event.status === 'updated' || (event.status === 'new' && !event.possibleDuplicate));
         const badgeClass = isFileDup
           ? 'dup-file'
           : event.possibleDuplicate
@@ -325,10 +404,18 @@ export class CalendarImportCard {
             : event.status === 'updated'
               ? `Updated (${escapeHtml((event.changedFields || []).join(', '))})`
               : 'New';
-        const details = [CalendarImportCard.formatEventWhen(event), event.venue].filter(Boolean).join(' · ');
-        const noteLine = event.notes
-          ? `<span class="cal-import-item-note">Notes: ${escapeHtml(event.notes)}</span>`
-          : '';
+        const details = [CalendarImportCard.formatEventWhen(eff), eff.venue, eff.coordinator].filter(Boolean).join(' · ');
+        const feeVal = CalendarImportCard.parseOverrideFee(eff.fee);
+        const feePill = feeVal.ok && feeVal.value !== undefined && feeVal.value > 0
+          ? `<span class="cal-import-fee-pill" data-fee-pill>${escapeHtml(formatMoney(feeVal.value))}</span>`
+          : `<span class="cal-import-fee-pill" data-fee-pill hidden></span>`;
+        const pastBadge = isPast ? '<span class="cal-import-badge past">Past</span>' : '';
+        const editedBadge = isEdited
+          ? '<span class="cal-import-badge edited" data-edited-badge>Edited</span>'
+          : '<span class="cal-import-badge edited" data-edited-badge hidden>Edited</span>';
+        const noteLine = eff.notes
+          ? `<span class="cal-import-item-note" data-note-line>Notes: ${escapeHtml(eff.notes)}</span>`
+          : `<span class="cal-import-item-note" data-note-line hidden></span>`;
         const origLine = event.originalText
           ? `<span class="cal-import-orig-note">From Bengali: ${escapeHtml(event.originalText)}</span>`
           : '';
@@ -339,38 +426,203 @@ export class CalendarImportCard {
           const reason = event.duplicateReason ? ` — ${escapeHtml(event.duplicateReason)}` : '';
           dupNote = `<span class="cal-import-dup-note${isFileDup ? ' is-file' : ''}">${prefix}${matchedTitle}${reason}</span>`;
         }
+        const statusValue = eff.status || 'planned';
         return `
-          <label class="cal-import-row${event.possibleDuplicate ? ' is-dup' : ''}">
-            <span class="pdf-check">
-              <input type="checkbox" data-uid="${escapeHtml(event.uid)}" ${checked ? 'checked' : ''} />
-            </span>
-            <span class="cal-import-row-body">
-              <span class="cal-import-row-top">
-                <b>${escapeHtml(event.title)}</b>
-                <span class="cal-import-badge ${badgeClass}">${badgeLabel}</span>
-              </span>
-              <span class="muted small">${escapeHtml(details)}${event.recurring ? ' · Recurring' : ''}</span>
-              ${noteLine}
-              ${origLine}
-              ${dupNote}
-            </span>
-          </label>
+          <div class="cal-import-row${event.possibleDuplicate ? ' is-dup' : ''}${isPast ? ' is-past' : ''}" data-uid="${uidAttr}">
+            <div class="cal-import-row-main">
+              <label class="pdf-check">
+                <input type="checkbox" class="cal-import-check" data-uid="${uidAttr}" ${checked ? 'checked' : ''} />
+              </label>
+              <div class="cal-import-row-body">
+                <div class="cal-import-row-top">
+                  <b data-row-title>${escapeHtml(eff.title)}</b>
+                  <span class="cal-import-row-badges">
+                    ${pastBadge}
+                    ${editedBadge}
+                    <span class="cal-import-badge ${badgeClass}">${badgeLabel}</span>
+                    <button type="button" class="cal-import-edit-btn" data-edit-toggle aria-expanded="${isExpanded ? 'true' : 'false'}">${isExpanded ? 'Done' : 'Edit'}</button>
+                  </span>
+                </div>
+                <div class="cal-import-row-meta">
+                  <span class="muted small" data-row-details>${escapeHtml(details)}${event.recurring ? ' · Recurring' : ''}</span>
+                  ${feePill}
+                </div>
+                ${noteLine}
+                ${origLine}
+                ${dupNote}
+              </div>
+            </div>
+            <div class="cal-import-edit-panel" data-edit-panel ${isExpanded ? '' : 'hidden'}>
+              <div class="cal-import-edit-grid">
+                <div class="cal-import-edit-field span-2">
+                  <label>Title</label>
+                  <input type="text" data-edit-field="title" value="${escapeHtml(eff.title || '')}" maxlength="240" autocomplete="off" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>Date</label>
+                  <input type="date" data-edit-field="shoot_date" value="${escapeHtml(eff.shoot_date || '')}" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>Payment Amount (₹)</label>
+                  <input type="number" min="0" step="0.01" inputmode="decimal" data-edit-field="fee" value="${escapeHtml(eff.fee === undefined || eff.fee === null ? '' : String(eff.fee))}" placeholder="${event.status === 'updated' ? 'Leave blank to keep' : '0'}" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>Start time</label>
+                  <input type="time" data-edit-field="start_time" value="${escapeHtml(eff.start_time || '')}" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>End time</label>
+                  <input type="time" data-edit-field="end_time" value="${escapeHtml(eff.end_time || '')}" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>Venue</label>
+                  <input type="text" data-edit-field="venue" value="${escapeHtml(eff.venue || '')}" maxlength="240" placeholder="Venue / location" autocomplete="off" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>End date (optional)</label>
+                  <input type="date" data-edit-field="end_date" value="${escapeHtml(eff.end_date || '')}" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>Coordinator (optional)</label>
+                  <input type="text" data-edit-field="coordinator" value="${escapeHtml(eff.coordinator || '')}" maxlength="240" placeholder="Coordinator name" autocomplete="off" />
+                </div>
+                <div class="cal-import-edit-field">
+                  <label>Status</label>
+                  <select data-edit-field="status">
+                    <option value="planned" ${statusValue === 'planned' ? 'selected' : ''}>Planned</option>
+                    <option value="completed" ${statusValue === 'completed' ? 'selected' : ''}>Completed</option>
+                  </select>
+                </div>
+                <div class="cal-import-edit-field span-2">
+                  <label>Notes</label>
+                  <input type="text" data-edit-field="notes" value="${escapeHtml(eff.notes || '')}" maxlength="4000" placeholder="Notes" autocomplete="off" />
+                </div>
+              </div>
+              <div class="cal-import-edit-foot">
+                <button type="button" class="btn btn-primary" data-edit-toggle>Done</button>
+              </div>
+            </div>
+          </div>
         `;
       })
       .join('');
     this.#syncApplyCount();
   }
 
+  #renderUnparsed(unrecognizedLines) {
+    const box = $('#cal-import-unparsed');
+    if (!box) return;
+    if (!Array.isArray(unrecognizedLines) || !unrecognizedLines.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    const items = unrecognizedLines
+      .map((item) => {
+        const lineLabel = item.lineNumber ? `<b>Line ${Number(item.lineNumber)}:</b> ` : '';
+        const reason = item.reason ? ` <span class="cal-import-unparsed-reason">— ${escapeHtml(item.reason)}</span>` : '';
+        return `<li>${lineLabel}“${escapeHtml(item.text || '')}”${reason}</li>`;
+      })
+      .join('');
+    box.hidden = false;
+    box.innerHTML = `
+      <p class="cal-import-unparsed-head">${unrecognizedLines.length} line${unrecognizedLines.length === 1 ? '' : 's'} could not be understood or added</p>
+      <p class="cal-import-unparsed-hint">Review these lines from your pasted text — edit the message and preview again, or add them manually later.</p>
+      <ul class="cal-import-unparsed-list">${items}</ul>
+    `;
+  }
+
+  #effectiveEvent(baseEvent) {
+    const override = this.edits.get(baseEvent.uid);
+    if (!override) return { ...baseEvent, coordinator: '', fee: '', status: 'planned' };
+    return {
+      ...baseEvent,
+      ...override
+    };
+  }
+
+  #toggleEditPanel(row, uid) {
+    const panel = row.querySelector('[data-edit-panel]');
+    if (!panel) return;
+    const willOpen = panel.hidden;
+    panel.hidden = !willOpen;
+    if (willOpen) this.expandedUids.add(uid);
+    else this.expandedUids.delete(uid);
+    row.querySelectorAll('[data-edit-toggle]').forEach((btn) => {
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (btn.classList.contains('cal-import-edit-btn')) {
+        btn.textContent = willOpen ? 'Done' : 'Edit';
+      }
+    });
+  }
+
+  #handleEditFieldInput(input) {
+    const row = input.closest('.cal-import-row');
+    if (!row || !this.previewState) return;
+    const uid = row.dataset.uid;
+    const field = input.dataset.editField;
+    if (!uid || !field) return;
+    const baseEvent = this.previewState.events.find((e) => e.uid === uid);
+    if (!baseEvent) return;
+
+    const existing = this.edits.get(uid) || {
+      title: baseEvent.title || '',
+      shoot_date: baseEvent.shoot_date || '',
+      end_date: baseEvent.end_date || '',
+      start_time: baseEvent.start_time || '',
+      end_time: baseEvent.end_time || '',
+      venue: baseEvent.venue || '',
+      coordinator: '',
+      fee: '',
+      status: 'planned',
+      notes: baseEvent.notes || ''
+    };
+    existing[field] = input.value;
+    this.edits.set(uid, existing);
+    this.#syncRowSummary(row, baseEvent, existing);
+  }
+
+  #syncRowSummary(row, baseEvent, eff) {
+    const titleEl = row.querySelector('[data-row-title]');
+    if (titleEl) titleEl.textContent = eff.title || baseEvent.title || '';
+    const detailsEl = row.querySelector('[data-row-details]');
+    if (detailsEl) {
+      const details = [CalendarImportCard.formatEventWhen(eff), eff.venue, eff.coordinator].filter(Boolean).join(' · ');
+      detailsEl.textContent = `${details}${baseEvent.recurring ? ' · Recurring' : ''}`;
+    }
+    const feePill = row.querySelector('[data-fee-pill]');
+    if (feePill) {
+      const parsed = CalendarImportCard.parseOverrideFee(eff.fee);
+      if (parsed.ok && parsed.value !== undefined && parsed.value > 0) {
+        feePill.textContent = formatMoney(parsed.value);
+        feePill.hidden = false;
+      } else {
+        feePill.hidden = true;
+      }
+    }
+    const noteLine = row.querySelector('[data-note-line]');
+    if (noteLine) {
+      if (eff.notes && String(eff.notes).trim()) {
+        noteLine.textContent = `Notes: ${eff.notes.trim()}`;
+        noteLine.hidden = false;
+      } else {
+        noteLine.hidden = true;
+      }
+    }
+    const editedBadge = row.querySelector('[data-edited-badge]');
+    if (editedBadge) editedBadge.hidden = false;
+  }
+
   #selectedUids() {
     const listEl = $('#cal-import-list');
     if (!listEl) return [];
-    return [...listEl.querySelectorAll('input[type="checkbox"]:checked')].map((el) => el.dataset.uid).filter(Boolean);
+    return [...listEl.querySelectorAll('input.cal-import-check:checked')].map((el) => el.dataset.uid).filter(Boolean);
   }
 
   #setAllSelected(checked) {
     const listEl = $('#cal-import-list');
     if (!listEl) return;
-    listEl.querySelectorAll('input[type="checkbox"]').forEach((el) => {
+    listEl.querySelectorAll('input.cal-import-check').forEach((el) => {
       el.checked = checked;
     });
     this.#syncApplyCount();
@@ -388,6 +640,42 @@ export class CalendarImportCard {
     if (this.busy || !this.previewState) return;
     const selectedUids = this.#selectedUids();
     if (!selectedUids.length) return;
+
+    const overrides = {};
+    for (const uid of selectedUids) {
+      const edit = this.edits.get(uid);
+      if (!edit) continue;
+      if (!String(edit.title || '').trim()) {
+        this.#notifyError('Event title cannot be empty.');
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(edit.shoot_date || '').trim())) {
+        this.#notifyError(`Enter a valid date for "${edit.title}".`);
+        return;
+      }
+      if (edit.end_date && edit.end_date < edit.shoot_date) {
+        this.#notifyError(`End date cannot be before start date for "${edit.title}".`);
+        return;
+      }
+      const feeCheck = CalendarImportCard.parseOverrideFee(edit.fee);
+      if (!feeCheck.ok) {
+        this.#notifyError(`Payment amount for "${edit.title}": ${feeCheck.error}`);
+        return;
+      }
+      overrides[uid] = {
+        title: String(edit.title).trim(),
+        shoot_date: String(edit.shoot_date).trim(),
+        end_date: String(edit.end_date || '').trim(),
+        start_time: String(edit.start_time || '').trim(),
+        end_time: String(edit.end_time || '').trim(),
+        venue: String(edit.venue || '').trim(),
+        coordinator: String(edit.coordinator || '').trim(),
+        fee: feeCheck.value === undefined ? '' : feeCheck.value,
+        status: edit.status === 'completed' ? 'completed' : 'planned',
+        notes: String(edit.notes || '').trim()
+      };
+    }
+
     this.#setBusy(true);
     this.#syncApplyCount();
     try {
@@ -395,6 +683,7 @@ export class CalendarImportCard {
         selectedUids,
         fromDate: this.previewState.fromDate
       };
+      if (Object.keys(overrides).length) payload.overrides = overrides;
       if (this.previewState.scheduleText) payload.scheduleText = this.previewState.scheduleText;
       else if (this.previewState.icsContent) payload.icsContent = this.previewState.icsContent;
       const result = await this.api.applyCalendarImport(payload);

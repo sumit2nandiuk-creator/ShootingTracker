@@ -141,6 +141,7 @@ function createContainer({ config, logger, database }) {
     calendarImportService: new CalendarImportService({
       calendarImportRepository: repositories.calendarImportRepository,
       shootRepository: repositories.shootRepository,
+      coordinatorRepository: repositories.coordinatorRepository,
       schemaInitializer
     })
   };

@@ -72,8 +72,9 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
 
   let sawBengali = false;
   const preparedLines = [];
-  for (const raw of input.split(/\r?\n/)) {
-    const rawTrimmed = raw.trim();
+  const rawList = input.split(/\r?\n/);
+  for (let lineIdx = 0; lineIdx < rawList.length; lineIdx += 1) {
+    const rawTrimmed = rawList[lineIdx].trim();
     if (!rawTrimmed) continue;
     const strippedOriginal = stripBulletAndMarkdown(rawTrimmed);
     if (!strippedOriginal) continue;
@@ -81,11 +82,24 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
     if (isBn) sawBengali = true;
     const text = isBn ? convertBengaliLineToEnglish(strippedOriginal) : strippedOriginal;
     if (!text) continue;
-    preparedLines.push({ original: strippedOriginal, text, convertedFromBengali: isBn });
+    preparedLines.push({
+      lineNumber: lineIdx + 1,
+      original: strippedOriginal,
+      text,
+      convertedFromBengali: isBn
+    });
   }
 
   const lineEntries = coalesceContinuationLines(preparedLines);
   const events = [];
+  const unrecognizedLines = [];
+  const addUnrecognized = (entry, reason) => {
+    unrecognizedLines.push({
+      lineNumber: entry.lineNumber,
+      text: entry.original,
+      reason
+    });
+  };
 
   for (let i = 0; i < lineEntries.length; i += 1) {
     const entry = lineEntries[i];
@@ -104,6 +118,11 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
       continue;
     }
 
+    // Ignore harmless chat greetings / lead-ins (e.g., "Here's the English list, Sumit:")
+    if (!isDateLine && isGreetingLine(cleanedLine)) {
+      continue;
+    }
+
     // 2. Check standalone month context line (e.g., "December", "January 2027")
     const monthMatch = cleanedLine.match(FULL_MONTH_LINE_RE);
     if (monthMatch) {
@@ -118,7 +137,10 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
 
     // 3. Split line into dash-delimited segments (em-dash, en-dash, or spaced hyphen)
     let segments = splitSegments(cleanedLine);
-    if (!segments.length) continue;
+    if (!segments.length) {
+      addUnrecognized(entry, 'Could not parse line');
+      continue;
+    }
 
     let first = segments[0];
     let parsedDate = parseDateToken(first, { currentMonth, currentYear, refYear, refMonth, refDay });
@@ -140,9 +162,12 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
       activeVenue = null;
 
       const rest = segments.slice(1);
-      if (!rest.length) continue;
-
       const nextIsChildTime = isChildTimeLine(nextLine);
+      if (!rest.length) {
+        if (!nextIsChildTime) addUnrecognized(entry, 'Date found without title or venue');
+        continue;
+      }
+
       // Parent header like "1 January 2027 — Academy" or "1 January 2027, Academy"
       // followed by one or more child time lines.
       if (
@@ -163,7 +188,11 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
         sectionKind,
         originalText
       });
-      events.push(...produced);
+      if (!produced.length) {
+        addUnrecognized(entry, 'Missing event title');
+      } else {
+        events.push(...produced);
+      }
       continue;
     }
 
@@ -179,7 +208,8 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
           forcedTime: timeRange,
           originalText
         });
-        events.push(...produced);
+        if (!produced.length) addUnrecognized(entry, 'Missing event title');
+        else events.push(...produced);
         continue;
       }
 
@@ -193,8 +223,21 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
           forcedTime: colonTime.timeRange,
           originalText
         });
-        events.push(...produced);
+        if (!produced.length) addUnrecognized(entry, 'Missing event title');
+        else events.push(...produced);
+        continue;
       }
+    }
+
+    // 5. Line was not understood — highlight it clearly for the user!
+    if (/^\([^)]+\)$/.test(cleanedLine)) {
+      addUnrecognized(entry, 'Note has no preceding entry');
+    } else if (DMY_TEXT_RE.test(first) || MDY_TEXT_RE.test(first) || ISO_DATE_RE.test(first) || NUMERIC_DATE_RE.test(first)) {
+      addUnrecognized(entry, 'Invalid date');
+    } else if (BARE_DAY_RE.test(first) && !currentMonth) {
+      addUnrecognized(entry, 'Day number has no month header');
+    } else {
+      addUnrecognized(entry, 'No recognizable date found');
     }
   }
 
@@ -212,19 +255,26 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
     if (Boolean(ta) !== Boolean(tb)) return ta ? -1 : 1;
     if (ta !== tb) return ta < tb ? -1 : 1;
     if (Boolean(a.venue) !== Boolean(b.venue)) return a.venue ? -1 : 1;
-    const aReh = /^rehearsal:/i.test(a.title);
-    const bReh = /^rehearsal:/i.test(b.title);
+    const aReh = /\brehearsal\b/i.test(a.title);
+    const bReh = /\brehearsal\b/i.test(b.title);
     if (aReh !== bReh) return aReh ? 1 : -1;
     return a.title.localeCompare(b.title);
   });
 
   return {
     events,
+    unrecognizedLines,
     sourceLanguage: sawBengali ? 'bn' : 'en',
     cancelledCount: 0,
     selfSkippedCount: 0,
-    invalidCount: 0
+    invalidCount: unrecognizedLines.length
   };
+}
+
+function isGreetingLine(text) {
+  return /^(?:here(?:'|’)s\b|hi\b|hello\b|hey\b|namaskar\b|dear\b|thanks?\b|thank you\b|regards\b)/i.test(
+    String(text || '').trim()
+  ) && String(text || '').trim().length <= 80;
 }
 
 function coalesceContinuationLines(entries) {
@@ -299,6 +349,7 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
   let startTime = forcedTime ? forcedTime.startTime : null;
   let endTime = forcedTime ? forcedTime.endTime : null;
   let titleRaw = '';
+  let periodLabel = null;
   const extraNotes = [];
   let explicitShow = false;
 
@@ -325,7 +376,7 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
       const periodMatch = seg.match(PERIOD_PREFIX_RE);
       let working = seg;
       if (periodMatch) {
-        const periodLabel = capitalize(periodMatch[1]);
+        periodLabel = capitalize(periodMatch[1]);
         working = periodMatch[2].trim();
         extraNotes.push(`${periodLabel} ${sectionKind === 'rehearsal' ? 'rehearsal' : 'session'}`);
         const { cleaned, notes } = parseParens(working);
@@ -334,7 +385,7 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
           startTime = timeInfo.startTime;
           endTime = timeInfo.endTime;
         }
-        titleRaw = `${timeInfo.remainder.trim()} (${periodLabel})`;
+        titleRaw = timeInfo.remainder.trim();
         extraNotes.push(...notes);
       } else {
         const { cleaned, notes } = parseParens(working);
@@ -370,24 +421,30 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
     if (sectionKind === 'show' && !extraNotes.length) extraNotes.push('Show');
   }
 
-  let title = titleRaw.replace(/^[\s,:;\-–—]+|[\s,:;\-–—]+$/g, '').trim();
-  if (!title) return [];
+  let baseTitle = titleRaw.replace(/^[\s,:;\-–—]+|[\s,:;\-–—]+$/g, '').trim();
+  if (!baseTitle) return [];
 
-  if (sectionKind === 'rehearsal' && !explicitShow && !/^rehearsal\b/i.test(title)) {
-    title = `Rehearsal: ${title}`;
+  const isRehearsal = sectionKind === 'rehearsal' && !explicitShow;
+  if (isRehearsal) {
+    baseTitle = baseTitle.replace(/^rehearsal\s*[:\-–—]\s*/i, '').trim() || baseTitle;
     if (!extraNotes.some((n) => /rehearsal/i.test(n))) extraNotes.unshift('Rehearsal');
   }
 
-  // Format parenthetical note in title only for Afternoon/Evening disambiguation;
-  // other parentheticals live in notes.
-  if (extraNotes.length && /^rehearsal\b/i.test(title) && extraNotes.length > 1 && extraNotes[0] === 'Rehearsal') {
+  if (isRehearsal && extraNotes.length > 1 && extraNotes[0] === 'Rehearsal') {
     const restNotes = extraNotes.slice(1);
     extraNotes.length = 0;
     extraNotes.push(`Rehearsal (${restNotes.join('; ')})`);
   }
 
-  const finalTitle = title.slice(0, MAX_TITLE_LEN);
   const finalVenue = venue ? venue.replace(/\s+/g, ' ').trim().slice(0, MAX_VENUE_LEN) : null;
+  const year = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(0, 4) : '';
+  const finalTitle = formatTitleWithMeta({
+    baseTitle,
+    isRehearsal,
+    periodLabel,
+    venue: finalVenue,
+    year
+  }).slice(0, MAX_TITLE_LEN);
   const finalNotes = extraNotes.length
     ? [...new Set(extraNotes.map((n) => n.trim()).filter(Boolean))].join('; ').slice(0, MAX_NOTES_LEN)
     : null;
@@ -414,6 +471,26 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
   };
   if (originalText) event.originalText = originalText;
   return [event];
+}
+
+function formatTitleWithMeta({ baseTitle, isRehearsal, periodLabel, venue, year }) {
+  const titleLower = baseTitle.toLowerCase();
+  const tags = [];
+  const addTag = (tag) => {
+    const clean = String(tag || '').trim();
+    if (!clean) return;
+    const lower = clean.toLowerCase();
+    if (titleLower.includes(lower)) return;
+    if (tags.some((t) => t.toLowerCase() === lower)) return;
+    tags.push(clean);
+  };
+
+  if (isRehearsal) addTag('Rehearsal');
+  if (periodLabel) addTag(periodLabel);
+  if (venue) addTag(venue);
+  if (year) addTag(year);
+
+  return tags.length ? `${baseTitle} (${tags.join(', ')})` : baseTitle;
 }
 
 function parseShowAtSegment(seg) {
@@ -476,7 +553,11 @@ function startsWithDateOrTime(line, { hasActiveDate, hasMonth }) {
 
 function isSectionHeading(text) {
   if (!text || text.length > 100) return false;
-  return /\b(rehearsal|performance|schedule|upcoming\s+show|shows?|shoots?|bookings?|dates?)\b/i.test(text);
+  if (/\b(rehearsal|performance)\s+(schedule|list|dates?)\b/i.test(text)) return true;
+  if (/\b(upcoming\s+shows?|upcoming\s+performance|show\s+schedule|shoot\s+schedule|booking\s+schedule|rehearsal|performance)\b/i.test(text)) {
+    return true;
+  }
+  return /^(?:upcoming\s+)?(?:shows?|shoots?|bookings?|schedule|dates?)\s*:?$/i.test(text.trim());
 }
 
 function hasPeriodPrefix(text) {

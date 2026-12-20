@@ -802,6 +802,14 @@ test('CalendarImportCard formats date ranges and event schedules cleanly', async
     CalendarImportCard.formatEventWhen({ shoot_date: '2026-12-25', start_time: '09:00', end_time: '12:30' }),
     '25-12-26 · 09:00–12:30'
   );
+  assert.equal(CalendarImportCard.todayYmd(new Date(2026, 11, 19, 23, 30)), '2026-12-19');
+  assert.equal(CalendarImportCard.isPastEvent({ shoot_date: '2026-12-18' }, '2026-12-19'), true);
+  assert.equal(CalendarImportCard.isPastEvent({ shoot_date: '2026-12-19' }, '2026-12-19'), false);
+  assert.equal(CalendarImportCard.isPastEvent({ shoot_date: '2026-12-18', end_date: '2026-12-20' }, '2026-12-19'), false);
+  assert.deepEqual(CalendarImportCard.parseOverrideFee(''), { ok: true, value: undefined });
+  assert.deepEqual(CalendarImportCard.parseOverrideFee('₹5,500.50'), { ok: true, value: 5500.5 });
+  assert.equal(CalendarImportCard.parseOverrideFee('-50').ok, false);
+  assert.equal(CalendarImportCard.parseOverrideFee('abc').ok, false);
 });
 
 test('the event bus supports unsubscription', async () => {

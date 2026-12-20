@@ -14,19 +14,22 @@ const { parseScheduleText } = require('../domain/schedule-text-parser');
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_ICS_BYTES = 2 * 1024 * 1024; // 2 MB safety ceiling
 const MAX_REDIRECTS = 3;
+const MAX_OVERRIDE_TEXT = 240;
+const MAX_OVERRIDE_NOTES = 4000;
 
 /**
  * Pulls events from a user's external iCloud / Google `.ics` (or `webcal://`)
- * calendar link into Income Tracker with preview & duplicate protection.
+ * calendar link, uploaded `.ics` file, or pasted WhatsApp schedule text into
+ * Income Tracker with preview, inline editing, & duplicate protection.
  *
- * Strictly one-way import for calendar-owned fields (title, date, time, venue,
- * notes): updates never touch fees, payments, coordinator, client name, or
- * status.
+ * Strictly one-way import for calendar-owned fields unless the user explicitly
+ * edits fee, status, or coordinator inside the preview popup before importing.
  */
 class CalendarImportService {
   /**
    * @param {{ calendarImportRepository: import('../repositories/calendar-import-repository').CalendarImportRepository,
    *           shootRepository: import('../repositories/shoot-repository').ShootRepository,
+   *           coordinatorRepository?: import('../repositories/coordinator-repository').CoordinatorRepository|null,
    *           schemaInitializer: import('../persistence/schema-initializer').SchemaInitializer,
    *           fetchImpl?: typeof fetch,
    *           lookupImpl?: (hostname: string, opts: { all: true }) => Promise<Array<{ address: string }>> }} deps
@@ -34,12 +37,14 @@ class CalendarImportService {
   constructor({
     calendarImportRepository,
     shootRepository,
+    coordinatorRepository = null,
     schemaInitializer,
     fetchImpl = (...args) => fetch(...args),
     lookupImpl = (hostname, opts) => dns.lookup(hostname, opts)
   }) {
     this.calendarImportRepository = calendarImportRepository;
     this.shootRepository = shootRepository;
+    this.coordinatorRepository = coordinatorRepository;
     this.schemaInitializer = schemaInitializer;
     this.fetchImpl = fetchImpl;
     this.lookupImpl = lookupImpl;
@@ -100,6 +105,7 @@ class CalendarImportService {
       sourceUrl: url,
       sourceType: isText ? 'text' : isFile ? 'file' : 'url',
       sourceLanguage: isText ? parsed.sourceLanguage || 'en' : null,
+      unrecognizedLines: isText ? parsed.unrecognizedLines || [] : [],
       fromDate: normalizeFromDate(fromDate),
       events: compared.items,
       counts: {
@@ -112,6 +118,7 @@ class CalendarImportService {
         fileDuplicates: compared.fileDuplicateCount,
         cancelled: parsed.cancelledCount,
         selfSkipped: parsed.selfSkippedCount,
+        invalid: parsed.invalidCount || 0,
         filteredOld: compared.filteredOldCount
       }
     };
@@ -120,12 +127,12 @@ class CalendarImportService {
   /**
    * Re-fetch the saved (or supplied) `.ics` link — or parse an uploaded `.ics`
    * file or pasted schedule text — and apply ONLY the events selected by UID
-   * in the preview modal.
+   * in the preview modal, honoring any per-UID edits made in the popup.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ selectedUids?: string[], sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ selectedUids?: string[], overrides?: Record<string, object>, sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
    */
-  async apply(scope, { selectedUids = [], sourceUrl, icsContent, scheduleText, fromDate = null, selfHosts = [] } = {}) {
+  async apply(scope, { selectedUids = [], overrides = null, sourceUrl, icsContent, scheduleText, fromDate = null, selfHosts = [] } = {}) {
     if (!Array.isArray(selectedUids) || !selectedUids.length) {
       throw new ValidationError('Select at least one calendar event to import');
     }
@@ -133,6 +140,7 @@ class CalendarImportService {
     if (!wanted.size) {
       throw new ValidationError('Select at least one calendar event to import');
     }
+    const overridesMap = overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {};
 
     await this.schemaInitializer.ensureApplied();
     const isText = typeof scheduleText === 'string' && scheduleText.trim().length > 0;
@@ -156,15 +164,23 @@ class CalendarImportService {
         skipped += 1;
         continue;
       }
+      const rawOverride = Object.prototype.hasOwnProperty.call(overridesMap, item.uid)
+        ? overridesMap[item.uid]
+        : null;
       if (item.status === 'new') {
-        const insertedId = await this.shootRepository.insertCalendarShoot({
-          title: item.title,
-          shoot_date: item.shoot_date,
-          end_date: item.end_date,
-          start_time: item.start_time,
-          end_time: item.end_time,
-          venue: item.venue,
-          notes: item.notes,
+        const merged = sanitizeEventOverride(rawOverride, item, { isNew: true });
+        let coordinatorId = null;
+        if (merged.coordinator && this.coordinatorRepository && typeof this.coordinatorRepository.upsertByName === 'function') {
+          coordinatorId = await this.coordinatorRepository.upsertByName(merged.coordinator);
+        }
+        const payload = {
+          title: merged.title,
+          shoot_date: merged.shoot_date,
+          end_date: merged.end_date,
+          start_time: merged.start_time,
+          end_time: merged.end_time,
+          venue: merged.venue,
+          notes: merged.notes,
           owner_id: scope.targetId,
           dedupe_hash: calendarDedupeHash(scope.targetId, item.uid),
           extra: {
@@ -172,25 +188,38 @@ class CalendarImportService {
             ical_source: icalSource,
             ical_sequence: item.sequence || 0
           }
-        });
+        };
+        if (merged.fee !== undefined) payload.fee = merged.fee;
+        if (merged.status !== undefined) payload.status = merged.status;
+        if (coordinatorId !== null) payload.coordinator_id = coordinatorId;
+        const insertedId = await this.shootRepository.insertCalendarShoot(payload);
         appliedUids.add(item.uid);
         if (insertedId) added += 1;
         else skipped += 1;
       } else if (item.status === 'updated' && item.existingShootId) {
-        const ok = await this.shootRepository.updateCalendarShoot(item.existingShootId, scope.targetId, {
-          title: item.title,
-          shoot_date: item.shoot_date,
-          end_date: item.end_date,
-          start_time: item.start_time,
-          end_time: item.end_time,
-          venue: item.venue,
-          notes: item.notes,
+        const merged = sanitizeEventOverride(rawOverride, item, { isNew: false });
+        const patch = {
+          title: merged.title,
+          shoot_date: merged.shoot_date,
+          end_date: merged.end_date,
+          start_time: merged.start_time,
+          end_time: merged.end_time,
+          venue: merged.venue,
+          notes: merged.notes,
           extraPatch: {
             ical_uid: item.uid,
             ical_source: icalSource,
             ical_sequence: item.sequence || 0
           }
-        });
+        };
+        if (merged.fee !== undefined) patch.fee = merged.fee;
+        if (merged.status !== undefined) patch.status = merged.status;
+        if (merged.hasCoordinator && this.coordinatorRepository && typeof this.coordinatorRepository.upsertByName === 'function') {
+          patch.coordinator_id = merged.coordinator
+            ? await this.coordinatorRepository.upsertByName(merged.coordinator)
+            : null;
+        }
+        const ok = await this.shootRepository.updateCalendarShoot(item.existingShootId, scope.targetId, patch);
         appliedUids.add(item.uid);
         if (ok) updated += 1;
         else skipped += 1;
@@ -473,6 +502,109 @@ const normTime = (v) => (v ? String(v).slice(0, 5) : '');
 function normalizeFromDate(fromDate) {
   const str = String(fromDate || '').trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(str) ? str : null;
+}
+
+function sanitizeEventOverride(raw, fallback, { isNew }) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  const title = src && Object.prototype.hasOwnProperty.call(src, 'title')
+    ? String(src.title ?? '').trim().slice(0, MAX_OVERRIDE_TEXT)
+    : String(fallback.title || '').trim().slice(0, MAX_OVERRIDE_TEXT);
+  if (!title) {
+    throw new ValidationError('Event title cannot be empty');
+  }
+
+  const shootDate = src && Object.prototype.hasOwnProperty.call(src, 'shoot_date')
+    ? String(src.shoot_date ?? '').trim().slice(0, 10)
+    : String(fallback.shoot_date || '').slice(0, 10);
+  if (!isValidIsoDate(shootDate)) {
+    throw new ValidationError(`Invalid date for "${title}"`);
+  }
+
+  let endDate = fallback.end_date ? String(fallback.end_date).slice(0, 10) : null;
+  if (src && Object.prototype.hasOwnProperty.call(src, 'end_date')) {
+    const rawEnd = String(src.end_date ?? '').trim().slice(0, 10);
+    if (!rawEnd) endDate = null;
+    else if (!isValidIsoDate(rawEnd)) throw new ValidationError(`Invalid end date for "${title}"`);
+    else if (rawEnd < shootDate) throw new ValidationError(`End date cannot be before start date for "${title}"`);
+    else endDate = rawEnd === shootDate ? null : rawEnd;
+  }
+
+  const startTime = src && Object.prototype.hasOwnProperty.call(src, 'start_time')
+    ? normOverrideTime(src.start_time, title)
+    : (fallback.start_time ? String(fallback.start_time).slice(0, 5) : null);
+  const endTime = src && Object.prototype.hasOwnProperty.call(src, 'end_time')
+    ? normOverrideTime(src.end_time, title)
+    : (fallback.end_time ? String(fallback.end_time).slice(0, 5) : null);
+
+  const venue = src && Object.prototype.hasOwnProperty.call(src, 'venue')
+    ? (String(src.venue ?? '').trim().slice(0, MAX_OVERRIDE_TEXT) || null)
+    : (fallback.venue ? String(fallback.venue).trim().slice(0, MAX_OVERRIDE_TEXT) : null);
+
+  const notes = src && Object.prototype.hasOwnProperty.call(src, 'notes')
+    ? (String(src.notes ?? '').trim().slice(0, MAX_OVERRIDE_NOTES) || null)
+    : (fallback.notes ? String(fallback.notes).trim().slice(0, MAX_OVERRIDE_NOTES) : null);
+
+  let fee;
+  if (src && Object.prototype.hasOwnProperty.call(src, 'fee')) {
+    const rawFee = src.fee === null || src.fee === undefined ? '' : String(src.fee).replace(/[,₹\s]/g, '').trim();
+    if (rawFee === '') {
+      fee = isNew ? 0 : undefined;
+    } else {
+      const parsed = Number(rawFee);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1e11) {
+        throw new ValidationError(`Invalid payment amount for "${title}"`);
+      }
+      fee = Math.round(parsed * 100) / 100;
+    }
+  } else {
+    fee = isNew ? 0 : undefined;
+  }
+
+  let status;
+  if (src && Object.prototype.hasOwnProperty.call(src, 'status')) {
+    const rawStatus = String(src.status ?? '').trim().toLowerCase();
+    if (!rawStatus) status = isNew ? 'planned' : undefined;
+    else if (rawStatus === 'planned' || rawStatus === 'completed') status = rawStatus;
+    else throw new ValidationError(`Invalid status for "${title}"`);
+  } else {
+    status = isNew ? 'planned' : undefined;
+  }
+
+  const hasCoordinator = Boolean(src && Object.prototype.hasOwnProperty.call(src, 'coordinator'));
+  const coordinator = hasCoordinator
+    ? (String(src.coordinator ?? '').trim().slice(0, MAX_OVERRIDE_TEXT) || null)
+    : null;
+
+  return {
+    title,
+    shoot_date: shootDate,
+    end_date: endDate,
+    start_time: startTime,
+    end_time: endTime,
+    venue,
+    notes,
+    fee,
+    status,
+    coordinator,
+    hasCoordinator
+  };
+}
+
+function isValidIsoDate(ymd) {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+function normOverrideTime(raw, title) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  const m = s.match(/^([01]\d|2[0-3]):([0-5]\d)(?::\d{2})?$/);
+  if (!m) throw new ValidationError(`Invalid time for "${title}"`);
+  return `${m[1]}:${m[2]}`;
 }
 
 function presentImportStatus(row) {

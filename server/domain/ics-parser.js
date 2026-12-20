@@ -160,10 +160,25 @@ function venueMatchesTitle(venue, title) {
   return single.length >= 4 && !GENERIC_VENUE_TOKENS.has(single);
 }
 
+function stripBracketMeta(value) {
+  let out = String(value || '').trim();
+  let prev = '';
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(/\s*\([^()]*\)\s*$/g, '').trim();
+  }
+  return out;
+}
+
 /**
  * Find whether an incoming event looks like a duplicate of any candidate in
  * `pool` (either existing shoots in the database or earlier events in the same
- * `.ics` file).
+ * `.ics` file or pasted schedule).
+ *
+ * Strips trailing bracketed metadata tags (e.g. `(Rehearsal, Academy, 2027)`)
+ * when running token similarity and venue↔title cross-matching so two distinct
+ * shows at the same venue/year (like an Academy double-header) are never
+ * flagged as duplicates of each other.
  *
  * Returns `{ match, reason, exactUid }` or `null`.
  */
@@ -178,8 +193,9 @@ function findDuplicateMatch(incoming, pool, { checkUid = false } = {}) {
   }
 
   const inTitlePhrase = normPhrase(incoming.title);
+  const inCoreTitle = stripBracketMeta(incoming.title) || incoming.title;
   const inTime = normTimeHHMM(incoming.start_time);
-  const inTokens = normalizeMatchTokens(incoming.title);
+  const inTokens = normalizeMatchTokens(inCoreTitle);
   const inTokenSet = new Set(inTokens);
 
   for (const candidate of pool) {
@@ -197,8 +213,10 @@ function findDuplicateMatch(incoming, pool, { checkUid = false } = {}) {
       return { match: candidate, reason: `Same date & time (${inTime})`, exactUid: false };
     }
 
-    // 3. Meaningful title token containment or high overlap (e.g. "Shesh Proshno" vs "Rehearsal: Shesh Proshno")
-    const candTokens = normalizeMatchTokens(candidate.title);
+    // 3. Meaningful core title token containment or high overlap
+    //    (e.g. "Shesh Proshno" vs "Shesh Proshno (Rehearsal, Academy, 2027)")
+    const candCoreTitle = stripBracketMeta(candidate.title) || candidate.title;
+    const candTokens = normalizeMatchTokens(candCoreTitle);
     if (inTokens.length && candTokens.length) {
       const candSet = new Set(candTokens);
       let shared = 0;
@@ -216,8 +234,8 @@ function findDuplicateMatch(incoming, pool, { checkUid = false } = {}) {
       }
     }
 
-    // 4. Venue ↔ title cross-match (e.g. venue "Tapan Theatre" vs existing title "Tapan Theatre Show")
-    if (venueMatchesTitle(incoming.venue, candidate.title) || venueMatchesTitle(candidate.venue, incoming.title)) {
+    // 4. Venue ↔ core title cross-match (e.g. venue "Tapan Theatre" vs existing title "Tapan Theatre Show")
+    if (venueMatchesTitle(incoming.venue, candCoreTitle) || venueMatchesTitle(candidate.venue, inCoreTitle)) {
       return { match: candidate, reason: 'Same date & matching venue/title', exactUid: false };
     }
   }

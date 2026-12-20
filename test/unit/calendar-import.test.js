@@ -505,9 +505,10 @@ test('CalendarImportService parses pasted WhatsApp schedules, keeps richest entr
   const uniqueNew = preview.events.filter((e) => e.status === 'new' && !e.possibleDuplicate);
   assert.equal(uniqueNew.length, 9);
   assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-29' && e.start_time === '18:30' && e.venue === 'Sonarpur'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Rehearsal: Shesh Proshno (Afternoon)'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Rehearsal: Cholo Potol Tuli (Evening)'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '15:00' && e.venue === 'Academy' && e.title === 'Shesh Proshno'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Shesh Proshno (Rehearsal, Afternoon, 2026)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Cholo Potol Tuli (Rehearsal, Evening, 2026)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '15:00' && e.venue === 'Academy' && e.title === 'Shesh Proshno (Academy, 2027)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '18:30' && e.venue === 'Academy' && e.title === 'Dudh Kheyechhe Myao (Academy, 2027)'));
   assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-04-13' && e.start_time === '18:30' && e.venue === 'Behala Sarat Sadan'));
 
   const applied = await service.apply(scope, {
@@ -568,9 +569,135 @@ test('CalendarImportService converts Bengali schedule preview to English and det
     fromDate: '2026-12-19'
   });
   assert.equal(applied.added, 2);
-  assert.equal(inserted[0].title, 'Rehearsal: Dudh Kheyechhe Myao');
+  assert.equal(inserted[0].title, 'Dudh Kheyechhe Myao (Rehearsal, 2026)');
   assert.equal(inserted[0].notes, 'Rehearsal (to confirm with Benu)');
   assert.equal(inserted[0].extra.ical_source, 'text_import');
   assert.equal(inserted[1].start_time, '18:30');
   assert.equal(inserted[1].venue, 'Academy');
+  assert.equal(inserted[1].title, 'Dudh Kheyechhe Myao (Rehearsal, Academy, 2027)');
+});
+
+test('CalendarImportService applies per-event popup edits including payment amount, coordinator, and status', async () => {
+  const inserted = [];
+  const updated = [];
+  const upsertedCoordinators = [];
+  const existing = [
+    {
+      id: 42,
+      title: 'Existing Show (2026)',
+      shoot_date: '2026-12-28',
+      end_date: null,
+      start_time: '18:00',
+      end_time: null,
+      venue: 'Academy',
+      notes: 'Old note',
+      status: 'planned',
+      fee: 4000,
+      dedupe_hash: null,
+      extra: { ical_uid: 'u-upd' }
+    }
+  ];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    coordinatorRepository: {
+      upsertByName: async (name) => {
+        upsertedCoordinators.push(name);
+        return 7;
+      }
+    },
+    shootRepository: {
+      findForCalendarCompare: async () => existing,
+      insertCalendarShoot: async (payload) => {
+        inserted.push(payload);
+        return inserted.length;
+      },
+      updateCalendarShoot: async (id, ownerId, patch) => {
+        updated.push({ id, ownerId, patch });
+        return true;
+      }
+    },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:u-new',
+    'SUMMARY:New Show',
+    'DTSTART;VALUE=DATE:20261229',
+    'LOCATION:Sonarpur',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:u-upd',
+    'SUMMARY:Existing Show (2026)',
+    'DTSTART;VALUE=DATE:20261228',
+    'LOCATION:Academy',
+    'DESCRIPTION:Updated note',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const scope = DataScope.forSelf(2);
+  const res = await service.apply(scope, {
+    selectedUids: ['u-new', 'u-upd'],
+    icsContent: ics,
+    fromDate: '2026-12-19',
+    overrides: {
+      'u-new': {
+        title: 'New Show (Sonarpur, 2026)',
+        shoot_date: '2026-12-30',
+        start_time: '18:30',
+        venue: 'Sonarpur Hall',
+        coordinator: 'Benu Da',
+        fee: '5500.50',
+        status: 'completed',
+        notes: 'Confirmed fee'
+      },
+      'u-upd': {
+        title: 'Existing Show (Academy, 2026)',
+        fee: '', // blank leaves existing fee untouched!
+        notes: 'Updated note'
+      }
+    }
+  });
+  assert.equal(res.added, 1);
+  assert.equal(res.updated, 1);
+  assert.deepEqual(upsertedCoordinators, ['Benu Da']);
+  assert.equal(inserted[0].title, 'New Show (Sonarpur, 2026)');
+  assert.equal(inserted[0].shoot_date, '2026-12-30');
+  assert.equal(inserted[0].start_time, '18:30');
+  assert.equal(inserted[0].venue, 'Sonarpur Hall');
+  assert.equal(inserted[0].fee, 5500.5);
+  assert.equal(inserted[0].status, 'completed');
+  assert.equal(inserted[0].coordinator_id, 7);
+  assert.equal(updated[0].patch.fee, undefined, 'blank fee override keeps existing DB fee');
+  assert.equal(updated[0].patch.status, undefined, 'omitted status override keeps existing DB status');
+
+  // Negative payment amount rejected server-side
+  await assert.rejects(
+    () =>
+      service.apply(scope, {
+        selectedUids: ['u-new'],
+        icsContent: ics,
+        fromDate: '2026-12-19',
+        overrides: { 'u-new': { fee: -100 } }
+      }),
+    /payment amount/i
+  );
+});
+
+test('CalendarImportService preview forwards unrecognizedLines from pasted text', async () => {
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: { findForCalendarCompare: async () => [] },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+  const preview = await service.preview(DataScope.forSelf(2), {
+    scheduleText: '29 Dec 2026 — Sonarpur — Dudh Kheyechhe Myao\nunclear text line',
+    fromDate: '2026-12-19'
+  });
+  assert.equal(preview.unrecognizedLines.length, 1);
+  assert.equal(preview.unrecognizedLines[0].lineNumber, 2);
+  assert.equal(preview.counts.invalid, 1);
 });
