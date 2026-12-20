@@ -423,11 +423,7 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
       const fileDup = existingDup ? null : findDuplicateMatch(event, seenIncoming, { checkUid: true });
       const dup = existingDup || fileDup;
       const duplicateSource = existingDup ? 'existing' : fileDup ? 'file' : null;
-      const sameDateEntries = findSameDateEntries(
-        event,
-        existingPool,
-        existingDup && existingDup.match ? [existingDup.match] : []
-      );
+      const sameDateEntries = findSameDateEntries(event, existingPool);
 
       if (dup) {
         duplicateCount += 1;
@@ -455,7 +451,7 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
     seenIncoming.push(event);
     const changedFields = diffCalendarFields(match, event);
     if (changedFields.length) {
-      const sameDateEntries = findSameDateEntries(event, existingPool, [match]);
+      const sameDateEntries = findSameDateEntries(event, existingPool);
       if (sameDateEntries.length) sameDateCount += 1;
       updatedCount += 1;
       items.push({
@@ -498,17 +494,10 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
   };
 }
 
-function findSameDateEntries(incoming, existingPool, excludedRows = []) {
-  const excludedSet = new Set(excludedRows.filter(Boolean));
-  const excludedIds = new Set(
-    excludedRows.filter((row) => row && row.id !== undefined && row.id !== null).map((row) => Number(row.id))
-  );
-
+function findSameDateEntries(incoming, existingPool) {
   const matches = [];
   for (const row of existingPool) {
     if (!row) continue;
-    if (excludedSet.has(row)) continue;
-    if (row.id !== undefined && row.id !== null && excludedIds.has(Number(row.id))) continue;
     if (!datesOverlap(incoming, row)) continue;
     matches.push({
       id: row.id ?? null,
