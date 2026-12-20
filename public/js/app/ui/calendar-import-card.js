@@ -76,7 +76,7 @@ export class CalendarImportCard {
     });
   }
 
-  /** Format non-matching existing entries present on the same date for the preview modal. */
+  /** Format all existing entries present on the same date as newline-separated rows starting with title. */
   static formatSameDateNote(entries) {
     if (!Array.isArray(entries) || !entries.length) return '';
     const describe = (entry) => {
@@ -85,12 +85,33 @@ export class CalendarImportCard {
       else bits.push('All day');
       if (entry.venue) bits.push(entry.venue);
       if (Number(entry.fee) > 0) bits.push(formatMoney(Number(entry.fee)));
-      return `“${entry.title || 'Untitled entry'}” (${bits.join(' · ')})`;
+      return `${entry.title || 'Untitled entry'} (${bits.join(' · ')})`;
     };
-    const prefix = entries.length === 1
-      ? 'Also on this date in app: '
-      : `Also on this date in app (${entries.length}): `;
-    return prefix + entries.map(describe).join('; ');
+    const heading = entries.length === 1
+      ? 'Also on this date in app:'
+      : `Also on this date in app (${entries.length}):`;
+    return [heading, ...entries.map(describe)].join('\n');
+  }
+
+  /** Render all existing entries present on the same date as separate rows starting with each title. */
+  static renderSameDateNote(entries) {
+    if (!Array.isArray(entries) || !entries.length) return '';
+    const heading = entries.length === 1
+      ? 'Also on this date in app:'
+      : `Also on this date in app (${entries.length}):`;
+    const rows = entries
+      .map((entry) => {
+        const bits = [];
+        if (entry.start_time) bits.push(entry.end_time ? `${entry.start_time}–${entry.end_time}` : entry.start_time);
+        else bits.push('All day');
+        if (entry.venue) bits.push(entry.venue);
+        if (Number(entry.fee) > 0) bits.push(formatMoney(Number(entry.fee)));
+        const title = escapeHtml(entry.title || 'Untitled entry');
+        const meta = escapeHtml(`(${bits.join(' · ')})`);
+        return `<li class="cal-import-samedate-item"><b class="cal-import-samedate-title">${title}</b> <span class="cal-import-samedate-meta">${meta}</span></li>`;
+      })
+      .join('');
+    return `<div class="cal-import-samedate-note" data-samedate-line><span class="cal-import-samedate-head">${heading}</span><ul class="cal-import-samedate-list">${rows}</ul></div>`;
   }
 
   /** Local today as YYYY-MM-DD (never UTC-shifted). */
@@ -437,10 +458,7 @@ export class CalendarImportCard {
         const origLine = event.originalText
           ? `<span class="cal-import-orig-note">From Bengali: ${escapeHtml(event.originalText)}</span>`
           : '';
-        const sameDateText = CalendarImportCard.formatSameDateNote(event.sameDateEntries);
-        const sameDateLine = sameDateText
-          ? `<span class="cal-import-samedate-note" data-samedate-line>${escapeHtml(sameDateText)}</span>`
-          : '';
+        const sameDateLine = CalendarImportCard.renderSameDateNote(event.sameDateEntries);
         let dupNote = '';
         if (event.possibleDuplicate) {
           const prefix = isFileDup ? 'Matches another entry in this import' : 'Matches existing entry';

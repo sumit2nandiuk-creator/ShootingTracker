@@ -811,18 +811,31 @@ test('CalendarImportCard formats date ranges and event schedules cleanly', async
   assert.equal(CalendarImportCard.parseOverrideFee('-50').ok, false);
   assert.equal(CalendarImportCard.parseOverrideFee('abc').ok, false);
   assert.equal(CalendarImportCard.formatSameDateNote([]), '');
+  assert.equal(CalendarImportCard.renderSameDateNote([]), '');
   assert.equal(
     CalendarImportCard.formatSameDateNote([
       { title: 'Wedding Shoot', start_time: '11:00', end_time: '14:00', venue: 'Salt Lake', fee: 12000 }
     ]),
-    'Also on this date in app: “Wedding Shoot” (11:00–14:00 · Salt Lake · ₹12,000)'
+    'Also on this date in app:\nWedding Shoot (11:00–14:00 · Salt Lake · ₹12,000)'
   );
   assert.equal(
     CalendarImportCard.formatSameDateNote([
       { title: 'Morning Event', start_time: '09:00', venue: 'Studio A', fee: 0 },
       { title: 'Festival', start_time: null, venue: 'Park Street', fee: 0 }
     ]),
-    'Also on this date in app (2): “Morning Event” (09:00 · Studio A); “Festival” (All day · Park Street)'
+    'Also on this date in app (2):\nMorning Event (09:00 · Studio A)\nFestival (All day · Park Street)'
+  );
+  assert.equal(
+    CalendarImportCard.renderSameDateNote([
+      { title: 'Kheyali Dastidar Theatre', start_time: null, venue: null, fee: 2000 },
+      { title: 'Riju Da <Workshop> Ad', start_time: null, venue: null, fee: 2000 }
+    ]),
+    '<div class="cal-import-samedate-note" data-samedate-line>' +
+      '<span class="cal-import-samedate-head">Also on this date in app (2):</span>' +
+      '<ul class="cal-import-samedate-list">' +
+      '<li class="cal-import-samedate-item"><b class="cal-import-samedate-title">Kheyali Dastidar Theatre</b> <span class="cal-import-samedate-meta">(All day · ₹2,000)</span></li>' +
+      '<li class="cal-import-samedate-item"><b class="cal-import-samedate-title">Riju Da &lt;Workshop&gt; Ad</b> <span class="cal-import-samedate-meta">(All day · ₹2,000)</span></li>' +
+      '</ul></div>'
   );
 });
 
