@@ -296,15 +296,20 @@ export class DashboardView {
     }
     const today = zonedNow(this.now()).date;
     wrap.innerHTML = `
-    <table class="upcoming-table${tone ? ` tone-${tone}` : ''}"><tbody>${list
-      .map(
-        (shoot) => `
+    <table class="upcoming-table${tone ? ` tone-${tone}` : ''}">
+      <colgroup><col class="col-date" /><col class="col-title" /><col class="col-actions" /></colgroup>
+      <tbody>${list
+      .map((shoot) => {
+        const actionsHtml = this.#rowActions(shoot, alwaysActions);
+        const titleCell = `${escapeHtml(shoot.title)}${reason ? `<span class="row-reason">${this.#reasonFor(shoot)}</span>` : ''}`;
+        return `
       <tr data-id="${shoot.id}"${String(shoot.shoot_date).slice(0, 10) === today ? ' class="is-today"' : ''}>
         <td class="td-mono td-date">${formatDateWithDay(shoot.shoot_date)}</td>
-        <td>${escapeHtml(shoot.title)}${reason ? `<span class="row-reason">${this.#reasonFor(shoot)}</span>` : ''}</td>
-        <td class="td-actions">${this.#rowActions(shoot, alwaysActions)}</td>
-      </tr>`
-      )
+        ${actionsHtml
+          ? `<td class="td-upcoming-title">${titleCell}</td><td class="td-actions">${actionsHtml}</td>`
+          : `<td class="td-upcoming-title is-wide" colspan="2" title="${escapeHtml(shoot.title)}">${titleCell}</td>`}
+      </tr>`;
+      })
       .join('')}</tbody></table>`;
 
     $$('tbody tr', wrap).forEach((row) =>

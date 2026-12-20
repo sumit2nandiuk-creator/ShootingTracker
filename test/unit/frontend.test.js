@@ -1986,3 +1986,54 @@ test('custom select helpers clamp popover placement, resolve labels and match ty
     'Coordinator'
   );
 });
+
+test('upcoming dashboard rows without action buttons span the full width without wrapping', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const { DashboardView } = await load('ui/dashboard-view.js');
+
+  const upcomingWrap = {
+    innerHTML: '',
+    closest: () => ({ classList: { toggle() {} } }),
+    querySelectorAll: () => []
+  };
+  const noopEl = () => ({
+    innerHTML: '',
+    textContent: '',
+    closest: () => ({ classList: { toggle() {} } }),
+    querySelectorAll: () => []
+  });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      querySelector: (selector) => (selector === '#upcoming-table' ? upcomingWrap : noopEl()),
+      querySelectorAll: () => []
+    }
+  });
+
+  try {
+    const view = new DashboardView({
+      api: {},
+      actions: { openShoot() {} },
+      now: () => new Date(2026, 11, 20, 20, 30, 0) // 20:30 local on 20 Dec 2026
+    });
+    view.render({
+      kpi: {},
+      monthly: [],
+      byStatus: [],
+      byCoordinator: [],
+      byType: [],
+      attention: [],
+      upcoming: [
+        { id: 1, title: 'Tapan Theatre Show', shoot_date: '2026-12-20', fee: 2000, paid_amount: 0, status: 'planned' },
+        { id: 2, title: 'Kheyali Dastidar Theatre', shoot_date: '2026-12-21', fee: 2500, paid_amount: 0, status: 'planned' }
+      ]
+    }, null);
+
+    assert.match(upcomingWrap.innerHTML, /<tr data-id="1" class="is-today">[\s\S]*?<td class="td-upcoming-title">Tapan Theatre Show<\/td><td class="td-actions">/);
+    assert.match(upcomingWrap.innerHTML, /<tr data-id="2">[\s\S]*?<td class="td-upcoming-title is-wide" colspan="2" title="Kheyali Dastidar Theatre">Kheyali Dastidar Theatre<\/td>/);
+    assert.doesNotMatch(upcomingWrap.innerHTML, /<tr data-id="2">[\s\S]*?td-actions/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});

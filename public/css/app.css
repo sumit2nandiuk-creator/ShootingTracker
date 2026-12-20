@@ -409,11 +409,24 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.upcoming-table td:first-child, .upcoming-table th:first-child { width: 34%; }
+.upcoming-table { table-layout: fixed; }
+.upcoming-table col.col-date { width: 34%; }
+.upcoming-table col.col-actions { width: 78px; }
+/* Future rows without buttons span the full right side on one clean line */
+.upcoming-table .td-upcoming-title.is-wide {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Rows in Upcoming Shoots / Needs Attention carry two toggles: completed and
    paid. Empty outlines while the work is open, filled once it is done — icons
    only, so they never crowd the title. */
-.upcoming-table .td-actions { width: 1%; white-space: nowrap; text-align: right; padding-left: 0; }
+.upcoming-table .td-actions { width: 78px; white-space: nowrap; text-align: right; padding-left: 0; }
+@media (max-width: 640px) {
+  .upcoming-table col.col-date { width: 122px; }
+  .upcoming-table .td-date { font-size: 12.5px; padding-right: 6px; }
+  .upcoming-table .td-upcoming-title.is-wide { font-size: 13px; }
+}
 /* the last row closes the card, so it needs no rule under it */
 .upcoming-table tbody tr:last-child td { border-bottom: 0; }
 /* today is worth spotting at a glance; the whole attention list wears a warning tint */
