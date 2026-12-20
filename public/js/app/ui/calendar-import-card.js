@@ -238,7 +238,14 @@ export class CalendarImportCard {
     const summaryEl = $('#cal-import-summary');
     if (summaryEl) {
       const notes = [];
-      if (counts.new) notes.push(`${counts.new} new`);
+      const nonDupNew = Math.max(0, (counts.new || 0) - (counts.duplicates || 0));
+      if (nonDupNew) notes.push(`${nonDupNew} new`);
+      if (counts.duplicates) {
+        const dupParts = [];
+        if (counts.existingDuplicates) dupParts.push(`${counts.existingDuplicates} already in app`);
+        if (counts.fileDuplicates) dupParts.push(`${counts.fileDuplicates} in file`);
+        notes.push(`${counts.duplicates} duplicate${counts.duplicates === 1 ? '' : 's'}${dupParts.length ? ` (${dupParts.join(', ')})` : ''}`);
+      }
       if (counts.updated) notes.push(`${counts.updated} updated`);
       if (counts.unchanged) notes.push(`${counts.unchanged} already synced`);
       if (counts.cancelled) notes.push(`${counts.cancelled} cancelled skipped`);
@@ -257,20 +264,32 @@ export class CalendarImportCard {
 
     listEl.innerHTML = actionable
       .map((event) => {
+        const isFileDup = event.possibleDuplicate && event.duplicateSource === 'file';
         const checked = event.status === 'updated' || (event.status === 'new' && !event.possibleDuplicate);
-        const badgeClass = event.possibleDuplicate
-          ? 'warn'
-          : event.status === 'updated'
-            ? 'update'
-            : 'new';
-        const badgeLabel = event.possibleDuplicate
-          ? 'Possible duplicate'
-          : event.status === 'updated'
-            ? `Updated (${escapeHtml((event.changedFields || []).join(', '))})`
-            : 'New';
+        const badgeClass = isFileDup
+          ? 'dup-file'
+          : event.possibleDuplicate
+            ? 'warn'
+            : event.status === 'updated'
+              ? 'update'
+              : 'new';
+        const badgeLabel = isFileDup
+          ? 'Duplicate in file'
+          : event.possibleDuplicate
+            ? 'Already in app'
+            : event.status === 'updated'
+              ? `Updated (${escapeHtml((event.changedFields || []).join(', '))})`
+              : 'New';
         const details = [CalendarImportCard.formatEventWhen(event), event.venue].filter(Boolean).join(' · ');
+        let dupNote = '';
+        if (event.possibleDuplicate) {
+          const prefix = isFileDup ? 'Matches another entry in this file' : 'Matches existing entry';
+          const matchedTitle = event.duplicateMatchTitle ? `: “${escapeHtml(event.duplicateMatchTitle)}”` : '';
+          const reason = event.duplicateReason ? ` — ${escapeHtml(event.duplicateReason)}` : '';
+          dupNote = `<span class="cal-import-dup-note${isFileDup ? ' is-file' : ''}">${prefix}${matchedTitle}${reason}</span>`;
+        }
         return `
-          <label class="cal-import-row">
+          <label class="cal-import-row${event.possibleDuplicate ? ' is-dup' : ''}">
             <span class="pdf-check">
               <input type="checkbox" data-uid="${escapeHtml(event.uid)}" ${checked ? 'checked' : ''} />
             </span>
@@ -280,6 +299,7 @@ export class CalendarImportCard {
                 <span class="cal-import-badge ${badgeClass}">${badgeLabel}</span>
               </span>
               <span class="muted small">${escapeHtml(details)}${event.recurring ? ' · Recurring' : ''}</span>
+              ${dupNote}
             </span>
           </label>
         `;
