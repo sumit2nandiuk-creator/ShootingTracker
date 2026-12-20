@@ -701,3 +701,42 @@ test('CalendarImportService preview forwards unrecognizedLines from pasted text'
   assert.equal(preview.unrecognizedLines[0].lineNumber, 2);
   assert.equal(preview.counts.invalid, 1);
 });
+
+test('CalendarImportService lists non-matching existing entries present on the same or overlapping date', async () => {
+  const existing = [
+    { id: 1, title: 'Wedding Shoot', shoot_date: '2026-12-20', end_date: null, start_time: '11:00', end_time: '14:00', venue: 'Salt Lake', fee: 12000, status: 'planned', dedupe_hash: null, extra: {} },
+    { id: 2, title: 'Multi-day Festival', shoot_date: '2026-12-19', end_date: '2026-12-21', start_time: null, end_time: null, venue: 'Park Street', fee: 0, status: 'planned', dedupe_hash: null, extra: {} },
+    { id: 3, title: 'Tapan Theatre Show', shoot_date: '2026-12-20', end_date: null, start_time: '18:45', end_time: null, venue: 'Tapan Theatre', fee: 5000, status: 'planned', dedupe_hash: null, extra: {} },
+    { id: 4, title: 'Unrelated Day Show', shoot_date: '2026-12-25', end_date: null, start_time: '19:00', end_time: null, venue: 'Gyan Manch', fee: 3000, status: 'planned', dedupe_hash: null, extra: {} }
+  ];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: { findForCalendarCompare: async () => existing },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const schedule = [
+    '20 Dec 2026 — Tapan Theatre, 6:45 pm — Cholo Potol Tuli',
+    '21 Dec 2026 — Academy, 6:30 pm — Shesh Proshno',
+    '26 Dec 2026 — Patuli, 6:30 pm — Sarada'
+  ].join('\n');
+
+  const preview = await service.preview(DataScope.forSelf(2), { scheduleText: schedule, fromDate: '2026-12-19' });
+  const dec20 = preview.events.find((e) => e.shoot_date === '2026-12-20');
+  const dec21 = preview.events.find((e) => e.shoot_date === '2026-12-21');
+  const dec26 = preview.events.find((e) => e.shoot_date === '2026-12-26');
+
+  // On 20 Dec, Tapan Theatre Show (id 3) is the duplicate match, so it is NOT repeated in sameDateEntries,
+  // while Wedding Shoot (id 1) and Multi-day Festival (id 2) ARE shown!
+  assert.equal(dec20.possibleDuplicate, true);
+  assert.equal(dec20.duplicateMatchTitle, 'Tapan Theatre Show');
+  assert.deepEqual(dec20.sameDateEntries.map((e) => e.id), [1, 2]);
+
+  // On 21 Dec, Shesh Proshno is NOT a duplicate, and Multi-day Festival (id 2) still overlaps!
+  assert.equal(dec21.possibleDuplicate, false);
+  assert.deepEqual(dec21.sameDateEntries.map((e) => e.id), [2]);
+
+  // On 26 Dec, nothing else exists on that date
+  assert.deepEqual(dec26.sameDateEntries, []);
+  assert.equal(preview.counts.sameDate, 2);
+});

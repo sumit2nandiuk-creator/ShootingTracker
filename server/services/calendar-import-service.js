@@ -4,6 +4,7 @@ const dns = require('dns').promises;
 const { ValidationError } = require('../core/errors');
 const {
   calendarDedupeHash,
+  datesOverlap,
   findDuplicateMatch,
   isPrivateIpAddress,
   normalizeCalendarSourceUrl,
@@ -119,6 +120,7 @@ class CalendarImportService {
         cancelled: parsed.cancelledCount,
         selfSkipped: parsed.selfSkippedCount,
         invalid: parsed.invalidCount || 0,
+        sameDate: compared.sameDateCount || 0,
         filteredOld: compared.filteredOldCount
       }
     };
@@ -402,6 +404,7 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
   let duplicateCount = 0;
   let existingDuplicateCount = 0;
   let fileDuplicateCount = 0;
+  let sameDateCount = 0;
   let filteredOldCount = 0;
 
   for (const event of events) {
@@ -420,12 +423,18 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
       const fileDup = existingDup ? null : findDuplicateMatch(event, seenIncoming, { checkUid: true });
       const dup = existingDup || fileDup;
       const duplicateSource = existingDup ? 'existing' : fileDup ? 'file' : null;
+      const sameDateEntries = findSameDateEntries(
+        event,
+        existingPool,
+        existingDup && existingDup.match ? [existingDup.match] : []
+      );
 
       if (dup) {
         duplicateCount += 1;
         if (duplicateSource === 'existing') existingDuplicateCount += 1;
         else fileDuplicateCount += 1;
       }
+      if (sameDateEntries.length) sameDateCount += 1;
 
       newCount += 1;
       items.push({
@@ -435,6 +444,7 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
         duplicateSource,
         duplicateReason: dup ? dup.reason : null,
         duplicateMatchTitle: dup && dup.match ? dup.match.title || null : null,
+        sameDateEntries,
         existingShootId: null,
         changedFields: []
       });
@@ -445,6 +455,8 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
     seenIncoming.push(event);
     const changedFields = diffCalendarFields(match, event);
     if (changedFields.length) {
+      const sameDateEntries = findSameDateEntries(event, existingPool, [match]);
+      if (sameDateEntries.length) sameDateCount += 1;
       updatedCount += 1;
       items.push({
         ...event,
@@ -453,6 +465,7 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
         duplicateSource: null,
         duplicateReason: null,
         duplicateMatchTitle: null,
+        sameDateEntries,
         existingShootId: match.id,
         changedFields
       });
@@ -465,6 +478,7 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
         duplicateSource: null,
         duplicateReason: null,
         duplicateMatchTitle: null,
+        sameDateEntries: [],
         existingShootId: match.id,
         changedFields: []
       });
@@ -479,8 +493,44 @@ function compareEvents(events, existingRows, { ownerId, fromDate }) {
     duplicateCount,
     existingDuplicateCount,
     fileDuplicateCount,
+    sameDateCount,
     filteredOldCount
   };
+}
+
+function findSameDateEntries(incoming, existingPool, excludedRows = []) {
+  const excludedSet = new Set(excludedRows.filter(Boolean));
+  const excludedIds = new Set(
+    excludedRows.filter((row) => row && row.id !== undefined && row.id !== null).map((row) => Number(row.id))
+  );
+
+  const matches = [];
+  for (const row of existingPool) {
+    if (!row) continue;
+    if (excludedSet.has(row)) continue;
+    if (row.id !== undefined && row.id !== null && excludedIds.has(Number(row.id))) continue;
+    if (!datesOverlap(incoming, row)) continue;
+    matches.push({
+      id: row.id ?? null,
+      title: row.title || 'Untitled entry',
+      shoot_date: normDate(row.shoot_date) || null,
+      end_date: row.end_date ? normDate(row.end_date) : null,
+      start_time: row.start_time ? normTime(row.start_time) : null,
+      end_time: row.end_time ? normTime(row.end_time) : null,
+      venue: row.venue ? String(row.venue).trim() : null,
+      fee: Number.isFinite(Number(row.fee)) ? Number(row.fee) : 0,
+      status: row.status || 'planned'
+    });
+  }
+
+  matches.sort((a, b) => {
+    const ta = a.start_time || '';
+    const tb = b.start_time || '';
+    if (Boolean(ta) !== Boolean(tb)) return ta ? -1 : 1;
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.title.localeCompare(b.title);
+  });
+  return matches;
 }
 
 function diffCalendarFields(existing, incoming) {

@@ -76,6 +76,23 @@ export class CalendarImportCard {
     });
   }
 
+  /** Format non-matching existing entries present on the same date for the preview modal. */
+  static formatSameDateNote(entries) {
+    if (!Array.isArray(entries) || !entries.length) return '';
+    const describe = (entry) => {
+      const bits = [];
+      if (entry.start_time) bits.push(entry.end_time ? `${entry.start_time}–${entry.end_time}` : entry.start_time);
+      else bits.push('All day');
+      if (entry.venue) bits.push(entry.venue);
+      if (Number(entry.fee) > 0) bits.push(formatMoney(Number(entry.fee)));
+      return `“${entry.title || 'Untitled entry'}” (${bits.join(' · ')})`;
+    };
+    const prefix = entries.length === 1
+      ? 'Also on this date in app: '
+      : `Also on this date in app (${entries.length}): `;
+    return prefix + entries.map(describe).join('; ');
+  }
+
   /** Local today as YYYY-MM-DD (never UTC-shifted). */
   static todayYmd(now = new Date()) {
     const y = now.getFullYear();
@@ -358,6 +375,7 @@ export class CalendarImportCard {
         notes.push(`${counts.duplicates} duplicate${counts.duplicates === 1 ? '' : 's'}${dupParts.length ? ` (${dupParts.join(', ')})` : ''}`);
       }
       if (counts.updated) notes.push(`${counts.updated} updated`);
+      if (counts.sameDate) notes.push(`${counts.sameDate} with same-date entry in app`);
       if (counts.unchanged) notes.push(`${counts.unchanged} already synced`);
       if (counts.cancelled) notes.push(`${counts.cancelled} cancelled skipped`);
       if (counts.selfSkipped) notes.push(`${counts.selfSkipped} Income Tracker event${counts.selfSkipped === 1 ? '' : 's'} skipped`);
@@ -419,6 +437,10 @@ export class CalendarImportCard {
         const origLine = event.originalText
           ? `<span class="cal-import-orig-note">From Bengali: ${escapeHtml(event.originalText)}</span>`
           : '';
+        const sameDateText = CalendarImportCard.formatSameDateNote(event.sameDateEntries);
+        const sameDateLine = sameDateText
+          ? `<span class="cal-import-samedate-note" data-samedate-line>${escapeHtml(sameDateText)}</span>`
+          : '';
         let dupNote = '';
         if (event.possibleDuplicate) {
           const prefix = isFileDup ? 'Matches another entry in this import' : 'Matches existing entry';
@@ -450,6 +472,7 @@ export class CalendarImportCard {
                 ${noteLine}
                 ${origLine}
                 ${dupNote}
+                ${sameDateLine}
               </div>
             </div>
             <div class="cal-import-edit-panel" data-edit-panel ${isExpanded ? '' : 'hidden'}>
@@ -611,6 +634,12 @@ export class CalendarImportCard {
     }
     const editedBadge = row.querySelector('[data-edited-badge]');
     if (editedBadge) editedBadge.hidden = false;
+    const sameDateEl = row.querySelector('[data-samedate-line]');
+    if (sameDateEl) {
+      const sameDate = String(eff.shoot_date || '') === String(baseEvent.shoot_date || '')
+        && String(eff.end_date || '') === String(baseEvent.end_date || '');
+      sameDateEl.hidden = !sameDate;
+    }
   }
 
   #selectedUids() {
