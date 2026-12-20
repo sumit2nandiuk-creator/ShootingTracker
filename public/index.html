@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=54" />
+  <link rel="stylesheet" href="css/app.css?v=55" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -466,6 +466,13 @@
     <section class="modal confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
       <div class="modal-head"><h3 id="confirm-title">Please confirm</h3></div>
       <div class="confirm-message" id="confirm-message"></div>
+      <div class="confirm-amount-wrap" id="confirm-amount-wrap" hidden>
+        <div class="field">
+          <label for="confirm-amount" id="confirm-amount-label">Amount received (₹)</label>
+          <input type="number" id="confirm-amount" min="0" step="0.01" inputmode="decimal" />
+        </div>
+        <div class="confirm-error" id="confirm-error" role="alert" hidden></div>
+      </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
         <button type="button" class="btn btn-danger" id="confirm-accept">Confirm</button>
@@ -530,6 +537,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=63"></script>
+  <script type="module" src="js/app/main.js?v=64"></script>
 </body>
 </html>

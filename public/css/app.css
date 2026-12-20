@@ -634,6 +634,20 @@ html.overlay-open, body.overlay-open { overflow: hidden; }
 .confirm-dialog { width: min(430px, 100%); max-width: 430px; max-height: 90vh; margin: auto; border-radius: 18px; animation: confirm-pop .16s ease; }
 .confirm-backdrop.closing .confirm-dialog { animation: confirm-pop-out .16s ease forwards; }
 .confirm-message { padding: 18px; color: var(--text); font-size: 14px; line-height: 1.5; }
+.confirm-amount-wrap { padding: 0 18px 18px; }
+.confirm-amount-wrap .field label { margin-bottom: 6px; }
+.confirm-amount-wrap input[type="number"] {
+  width: 100%;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.confirm-error {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
+}
 @keyframes confirm-pop { from { transform: scale(.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes confirm-pop-out { from { transform: scale(1); opacity: 1; } to { transform: scale(.97); opacity: 0; } }
 #shoot-form { padding: 14px 18px 8px; }

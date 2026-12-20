@@ -99,7 +99,8 @@ class Application {
     this.actions = actions;
 
     this.filterBar = new FilterBar({ onChange: () => this.refresh() });
-    this.dashboard = new DashboardView({ api: this.api, actions });
+    const confirmPayment = (...args) => this.confirmDialog.askAmount(...args);
+    this.dashboard = new DashboardView({ api: this.api, actions, confirmPayment });
     this.calendar = new CalendarView({ api: this.api, actions });
     this.shoots = new ShootsView({ api: this.api, actions, confirm });
     this.drawer = new ShootDrawer({ api: this.api, actions, confirm });
