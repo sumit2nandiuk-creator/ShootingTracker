@@ -28,7 +28,7 @@ export function shouldTriggerRefresh(rawDelta, threshold = PULL_THRESHOLD) {
   return pullDistance(rawDelta) >= threshold;
 }
 
-const SKIP_TARGETS = 'input, textarea, select, option, [contenteditable="true"]';
+const SKIP_TARGETS = 'input, textarea, select, option, [contenteditable="true"], .cs-trigger, .cs-backdrop, .cs-popover, .cs-sheet, [role="listbox"]';
 
 /**
  * Mobile-first pull-to-refresh controller.
