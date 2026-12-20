@@ -1843,6 +1843,16 @@ test('tax year report resolves Indian FY/AY ranges, reconciles cash vs accrual, 
   assertValidXref(emptyTax);
 });
 
+test('ConfirmDialog.parsePaymentAmount validates editable rupee inputs safely', async () => {
+  const { ConfirmDialog } = await load('ui/confirm-dialog.js');
+  assert.equal(ConfirmDialog.parsePaymentAmount('15000'), 15000);
+  assert.equal(ConfirmDialog.parsePaymentAmount(' 2500.567 '), 2500.57);
+  assert.equal(ConfirmDialog.parsePaymentAmount('0'), 0);
+  assert.equal(ConfirmDialog.parsePaymentAmount(''), null);
+  assert.equal(ConfirmDialog.parsePaymentAmount('-100'), null);
+  assert.equal(ConfirmDialog.parsePaymentAmount('abc'), null);
+});
+
 test('downloadBytes avoids same-tab navigation on non-Safari browsers and keeps blob URL alive', async () => {
   const { downloadBytes } = await load('domain/schedule-pdf.js');
   const origDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');

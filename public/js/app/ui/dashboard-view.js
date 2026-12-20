@@ -5,9 +5,10 @@ import { isWrapUpTime, outstandingAmount, zonedNow } from '../domain/wrap-up.js'
 
 /** KPI tiles, charts and breakdowns. Reads data, writes HTML, emits actions. */
 export class DashboardView {
-  constructor({ api, actions, now = () => new Date() }) {
+  constructor({ api, actions, confirmPayment = null, now = () => new Date() }) {
     this.api = api;
     this.actions = actions;
+    this.confirmPayment = confirmPayment;
     this.now = now;
   }
 
@@ -342,7 +343,7 @@ export class DashboardView {
         ${completed ? CHECK_FILLED : CHECK_EMPTY}
       </button>
       <button type="button" class="row-btn note${settled ? ' is-on' : ''}" data-act="paid" data-id="${shoot.id}"
-              data-amount="${balance}" aria-pressed="${settled}" ${fee ? '' : 'disabled'}
+              data-amount="${balance}" data-title="${escapeHtml(shoot.title || 'this entry')}" aria-pressed="${settled}" ${fee ? '' : 'disabled'}
               title="${settled ? 'Paid — tap to undo' : fee ? `Mark Paid — ${formatMoney(balance)}` : 'Set an amount first'}" aria-label="Mark Paid">
         ${settled ? NOTE_FILLED : NOTE_EMPTY}
       </button>`;
@@ -351,27 +352,50 @@ export class DashboardView {
   /**
    * Apply — or undo — one of the row toggles.
    *
-   * The glyph flips before the request goes out: a toggle has to answer the tap
-   * straight away. If the server says no, it flips back and says why.
+   * Marking an entry paid first opens the editable-amount confirmation popup
+   * so the user can verify or adjust the rupee amount (e.g. partial payment).
+   * Once confirmed (or for instant toggles), the glyph flips optimistically.
    */
   async #runWrapUp(button) {
     const id = Number(button.dataset.id);
     const isPayment = button.dataset.act === 'paid';
     const undo = button.classList.contains('is-on');
+    let amountToPay = Number(button.dataset.amount);
 
-    this.#paintToggle(button, !undo);
+    if (isPayment && !undo && typeof this.confirmPayment === 'function') {
+      const title = button.dataset.title || 'this entry';
+      const chosen = await this.confirmPayment(
+        `Confirm payment for "${title}". You can edit the amount below if only part was received.`,
+        {
+          title: 'Mark entry paid',
+          amount: amountToPay,
+          label: 'Amount received (₹)',
+          confirmLabel: 'Confirm Paid'
+        }
+      );
+      if (chosen === null) return;
+      amountToPay = chosen;
+    }
+
+    const isPartial = isPayment && !undo && amountToPay < Number(button.dataset.amount);
+    if (!isPartial) this.#paintToggle(button, !undo);
     button.disabled = true;
     try {
       if (isPayment && undo) {
         const removed = await this.api.undoLastPayment(id);
         this.actions.notify(removed ? `Removed ${formatMoney(removed.amount)} from the ledger` : 'Nothing to undo');
       } else if (isPayment) {
+        const balance = Number(button.dataset.amount);
         await this.api.addPayment(id, {
-          amount: Number(button.dataset.amount),
+          amount: amountToPay,
           paid_on: dayKey(this.now()),
           note: 'Collected'
         });
-        this.actions.notify(`Marked ${formatMoney(button.dataset.amount)} as paid`);
+        this.actions.notify(
+          amountToPay < balance
+            ? `Recorded ${formatMoney(amountToPay)} payment`
+            : `Marked ${formatMoney(amountToPay)} as paid`
+        );
       } else {
         await this.api.updateShoot(id, { status: undo ? 'planned' : 'completed' });
         this.actions.notify(undo ? 'Entry moved back to planned' : 'Entry marked complete');
