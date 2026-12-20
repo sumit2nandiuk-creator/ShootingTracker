@@ -99,6 +99,7 @@ class CalendarImportService {
     return {
       sourceUrl: url,
       sourceType: isText ? 'text' : isFile ? 'file' : 'url',
+      sourceLanguage: isText ? parsed.sourceLanguage || 'en' : null,
       fromDate: normalizeFromDate(fromDate),
       events: compared.items,
       counts: {

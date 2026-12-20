@@ -518,3 +518,59 @@ test('CalendarImportService parses pasted WhatsApp schedules, keeps richest entr
   assert.equal(applied.added, 9);
   assert.equal(inserted[0].extra.ical_source, 'text_import');
 });
+
+test('CalendarImportService converts Bengali schedule preview to English and detects duplicates against existing English entries', async () => {
+  const inserted = [];
+  const existing = [
+    { id: 10, title: 'Cholo Potol Tuli', shoot_date: '2026-12-20', end_date: null, start_time: '18:45', venue: 'Tapan Theatre', dedupe_hash: null, extra: {} },
+    { id: 11, title: 'Shesh Proshno', shoot_date: '2027-01-01', end_date: null, start_time: '15:00', venue: 'Academy', dedupe_hash: null, extra: {} }
+  ];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: {
+      findForCalendarCompare: async () => existing,
+      insertCalendarShoot: async (payload) => {
+        inserted.push(payload);
+        return inserted.length;
+      },
+      updateCalendarShoot: async () => false
+    },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const bengali = [
+    'ডিসেম্বরে বেশ কয়েকটি শো রয়েছে, তাই বিস্তারিত রিহার্সাল তালিকা দেওয়া হল',
+    '  ডিসেম্বর ',
+    '২০-শো, তপন থিয়েটার',
+    'চলো পটল তুলি',
+    '২৭-দুধ খেয়েছে ম্যাঁও',
+    '(বেণুর থেকে জানতে হবে)',
+    '১ জানুয়ারি ২০২৭, একাডেমি ',
+    'দুপুর ৩টে- শেষ প্রশ্ন',
+    'সন্ধে ৬-৩০-দুধ খেয়েছে ম্যাঁও'
+  ].join('\n');
+
+  const scope = DataScope.forSelf(2);
+  const preview = await service.preview(scope, { scheduleText: bengali, fromDate: '2026-12-19' });
+  assert.equal(preview.sourceType, 'text');
+  assert.equal(preview.sourceLanguage, 'bn');
+  assert.equal(preview.counts.existingDuplicates, 2, '20 Dec Tapan Theatre and 1 Jan 15:00 match existing English entries');
+
+  const nonDup = preview.events.filter((e) => e.status === 'new' && !e.possibleDuplicate);
+  assert.equal(nonDup.length, 2);
+  assert.ok(nonDup.every((e) => Boolean(e.originalText)));
+  assert.ok(nonDup.some((e) => e.shoot_date === '2026-12-27' && e.notes === 'Rehearsal (to confirm with Benu)'));
+  assert.ok(nonDup.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '18:30' && e.venue === 'Academy'));
+
+  const applied = await service.apply(scope, {
+    selectedUids: nonDup.map((e) => e.uid),
+    scheduleText: bengali,
+    fromDate: '2026-12-19'
+  });
+  assert.equal(applied.added, 2);
+  assert.equal(inserted[0].title, 'Rehearsal: Dudh Kheyechhe Myao');
+  assert.equal(inserted[0].notes, 'Rehearsal (to confirm with Benu)');
+  assert.equal(inserted[0].extra.ical_source, 'text_import');
+  assert.equal(inserted[1].start_time, '18:30');
+  assert.equal(inserted[1].venue, 'Academy');
+});

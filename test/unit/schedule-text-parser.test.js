@@ -89,3 +89,100 @@ test('parseScheduleText handles numeric dates, time ranges, and rejects empty or
   assert.throws(() => parseScheduleText('No dates here at all'), /dated schedule entries/i);
   assert.throws(() => parseScheduleText('a'.repeat(MAX_SCHEDULE_TEXT_BYTES + 1)), /too large/i);
 });
+
+test('parseScheduleText converts Bengali WhatsApp schedules to English with notes, continuation lines, times, and originalText', () => {
+  const bengali = [
+    'ডিসেম্বরে বেশ কয়েকটি শো রয়েছে, তাই বিস্তারিত রিহার্সাল তালিকা দেওয়া হল',
+    'নভেম্বর ৩০ -সারদা',
+    '  ডিসেম্বর ',
+    '২- সারদা',
+    '৪-শেষ প্রশ্ন',
+    '৭-সারদা',
+    '১০-দুধ খেয়েছে ম্যাঁও(ফিল্ম সার্ভিস )',
+    '১৩-শো একাডেমি, দুধ খেয়েছে ম্যাঁও',
+    '১৬-সারদা',
+    '১৯-চলো পটল তুলি',
+    '২০-শো, তপন থিয়েটার',
+    'চলো পটল তুলি',
+    '২১-শেষ প্রশ্ন',
+    '২৩-শেষ প্রশ্ন ',
+    '২৭-দুধ খেয়েছে ম্যাঁও',
+    '(বেণুর থেকে জানতে হবে)',
+    '২৮-শেষ প্রশ্ন',
+    '২৯-শো-সোনারপুর, দুধ খেয়েছে ম্যাঁও',
+    '৩০-বিকেল- শেষ প্রশ্ন/সন্ধে-চলো পটল তুলি',
+    '৩১-শো- মধুসূদন, চলো পটল তুলি',
+    '১ জানুয়ারি ২০২৭, একাডেমি ',
+    'দুপুর ৩টে- শেষ প্রশ্ন',
+    'সন্ধে ৬-৩০-দুধ খেয়েছে ম্যাঁও'
+  ].join('\n');
+
+  const { events, sourceLanguage } = parseScheduleText(bengali, { now: new Date('2026-12-19T12:00:00Z') });
+  assert.equal(sourceLanguage, 'bn');
+  assert.equal(events.length, 19);
+
+  const byKey = (date, match) => events.find((e) => e.shoot_date === date && match(e));
+
+  assert.equal(byKey('2026-11-30', (e) => e.title === 'Rehearsal: Sarada')?.notes, 'Rehearsal');
+  assert.equal(byKey('2026-12-10', (e) => e.title === 'Rehearsal: Dudh Kheyechhe Myao')?.notes, 'Rehearsal (Film Service)');
+  assert.deepEqual(
+    {
+      title: byKey('2026-12-13', () => true)?.title,
+      venue: byKey('2026-12-13', () => true)?.venue,
+      notes: byKey('2026-12-13', () => true)?.notes
+    },
+    { title: 'Dudh Kheyechhe Myao', venue: 'Academy', notes: 'Show' }
+  );
+  // Wrapped title on line after "২০-শো, তপন থিয়েটার"
+  const dec20 = byKey('2026-12-20', () => true);
+  assert.equal(dec20?.title, 'Cholo Potol Tuli');
+  assert.equal(dec20?.venue, 'Tapan Theatre');
+  assert.equal(dec20?.notes, 'Show');
+  assert.match(dec20?.originalText || '', /২০-শো/);
+  assert.match(dec20?.originalText || '', /চলো পটল তুলি/);
+
+  // Standalone parenthetical note merged onto 27 Dec
+  const dec27 = byKey('2026-12-27', () => true);
+  assert.equal(dec27?.title, 'Rehearsal: Dudh Kheyechhe Myao');
+  assert.equal(dec27?.notes, 'Rehearsal (to confirm with Benu)');
+  assert.match(dec27?.originalText || '', /বেণুর থেকে জানতে হবে/);
+
+  assert.equal(byKey('2026-12-29', () => true)?.venue, 'Sonarpur');
+  assert.equal(byKey('2026-12-29', () => true)?.title, 'Dudh Kheyechhe Myao');
+  assert.ok(byKey('2026-12-30', (e) => e.title === 'Rehearsal: Shesh Proshno (Afternoon)' && e.notes === 'Afternoon rehearsal'));
+  assert.ok(byKey('2026-12-30', (e) => e.title === 'Rehearsal: Cholo Potol Tuli (Evening)' && e.notes === 'Evening rehearsal'));
+  assert.equal(byKey('2026-12-31', () => true)?.venue, 'Madhusudan');
+  assert.equal(byKey('2026-12-31', () => true)?.title, 'Cholo Potol Tuli');
+
+  const jan1At15 = byKey('2027-01-01', (e) => e.start_time === '15:00');
+  assert.equal(jan1At15?.venue, 'Academy');
+  assert.equal(jan1At15?.title, 'Rehearsal: Shesh Proshno');
+  const jan1At1830 = byKey('2027-01-01', (e) => e.start_time === '18:30');
+  assert.equal(jan1At1830?.venue, 'Academy');
+  assert.equal(jan1At1830?.title, 'Rehearsal: Dudh Kheyechhe Myao');
+
+  // Ensure deterministic UIDs for Bengali text as well
+  const second = parseScheduleText(bengali, { now: new Date('2026-12-19T12:00:00Z') });
+  assert.deepEqual(events.map((e) => e.uid), second.events.map((e) => e.uid));
+});
+
+test('parseScheduleText handles decomposed Bengali nukta, colloquial times, and unseen transliterated words', () => {
+  // Use decomposed য + ় (\u09AF\u09BC) inside "খেয়েছে" and colloquial Bengali times
+  const decomposed = [
+    'আসন্ন পারফরম্যান্স তালিকা',
+    '৫ জানুয়ারি ২০২৭ — পানিহাটি, সন্ধ্যা সাড়ে ৬টা — রক্তকরবী',
+    '৬ জানুয়ারি ২০২৭ — নৈহাটি, বিকেল পৌনে ৫টা — নটীর পূজা',
+    '৭ জানুয়ারি ২০২৭ — দুধ খে\u09AF\u09BCেছে ম্যাঁও'
+  ].join('\n');
+
+  const { events, sourceLanguage } = parseScheduleText(decomposed, { now: new Date('2026-12-19T12:00:00Z') });
+  assert.equal(sourceLanguage, 'bn');
+  assert.equal(events.length, 3);
+  assert.equal(events[0].start_time, '18:30');
+  assert.equal(events[0].venue, 'Panihati');
+  assert.equal(events[0].title, 'Roktokorobi');
+  assert.equal(events[1].start_time, '16:45');
+  assert.equal(events[1].venue, 'Naihati');
+  assert.equal(events[1].title, 'Notir Puja');
+  assert.equal(events[2].title, 'Dudh Kheyechhe Myao');
+});

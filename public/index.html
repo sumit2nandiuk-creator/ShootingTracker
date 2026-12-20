@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Income Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=62" />
+  <link rel="stylesheet" href="css/app.css?v=63" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -355,8 +355,8 @@
         <input id="cal-import-file" type="file" accept=".ics,text/calendar" hidden />
         <button id="btn-cal-import-upload" class="btn cal-import-upload-btn" type="button">Upload .ics File</button>
         <div class="cal-import-or" aria-hidden="true"><span>or</span></div>
-        <label class="viewing-label" for="cal-import-text">Paste WhatsApp / text schedule</label>
-        <textarea id="cal-import-text" class="cal-import-textarea" rows="5" placeholder="Paste your WhatsApp schedule message here…&#10;Example:&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao"></textarea>
+        <label class="viewing-label" for="cal-import-text">Paste WhatsApp / text schedule (English or Bengali)</label>
+        <textarea id="cal-import-text" class="cal-import-textarea" rows="5" placeholder="Paste your WhatsApp schedule message in English or Bengali…&#10;Examples:&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;২৯-শো-সোনারপুর, দুধ খেয়েছে ম্যাঁও"></textarea>
         <button id="btn-cal-import-text" class="btn cal-import-upload-btn" type="button">Preview Pasted Schedule</button>
         <div id="cal-import-saved-actions" class="cal-import-saved-footer" hidden>
           <span class="muted small" id="cal-import-meta"></span>
@@ -524,7 +524,7 @@
   <div class="modal-backdrop hidden" id="cal-import-modal">
     <div class="modal cal-import-modal">
       <div class="modal-head">
-        <h3>Preview Calendar Events</h3>
+        <h3 id="cal-import-modal-title">Preview Calendar Events</h3>
         <button class="btn popup-close" data-close aria-label="Close" title="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
@@ -544,6 +544,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=72"></script>
+  <script type="module" src="js/app/main.js?v=73"></script>
 </body>
 </html>
