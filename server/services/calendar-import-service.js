@@ -77,22 +77,24 @@ class CalendarImportService {
   }
 
   /**
-   * Fetch the remote `.ics` link and compare it against existing shoots without
-   * writing anything.
+   * Fetch a remote `.ics` link — or parse an uploaded `.ics` file payload —
+   * and compare it against existing shoots without writing anything.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ sourceUrl?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ sourceUrl?: string, icsContent?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
    */
-  async preview(scope, { sourceUrl, fromDate = null, selfHosts = [] } = {}) {
+  async preview(scope, { sourceUrl, icsContent, fromDate = null, selfHosts = [] } = {}) {
     await this.schemaInitializer.ensureApplied();
-    const url = await this.#resolveUrl(scope, sourceUrl, selfHosts);
-    const icsText = await this.#fetchIcsSafely(url, selfHosts);
+    const isFile = typeof icsContent === 'string' && icsContent.length > 0;
+    const url = isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
+    const icsText = isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts);
     const parsed = this.#parseOrThrow(icsText);
     const existing = await this.shootRepository.findForCalendarCompare(scope.targetId);
     const compared = compareEvents(parsed.events, existing, { ownerId: scope.targetId, fromDate });
 
     return {
       sourceUrl: url,
+      sourceType: isFile ? 'file' : 'url',
       fromDate: normalizeFromDate(fromDate),
       events: compared.items,
       counts: {
@@ -108,13 +110,14 @@ class CalendarImportService {
   }
 
   /**
-   * Re-fetch the saved (or supplied) `.ics` link and apply ONLY the events
-   * selected by UID in the preview modal.
+   * Re-fetch the saved (or supplied) `.ics` link — or parse an uploaded `.ics`
+   * file payload — and apply ONLY the events selected by UID in the preview
+   * modal.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ selectedUids?: string[], sourceUrl?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ selectedUids?: string[], sourceUrl?: string, icsContent?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
    */
-  async apply(scope, { selectedUids = [], sourceUrl, fromDate = null, selfHosts = [] } = {}) {
+  async apply(scope, { selectedUids = [], sourceUrl, icsContent, fromDate = null, selfHosts = [] } = {}) {
     if (!Array.isArray(selectedUids) || !selectedUids.length) {
       throw new ValidationError('Select at least one calendar event to import');
     }
@@ -124,8 +127,10 @@ class CalendarImportService {
     }
 
     await this.schemaInitializer.ensureApplied();
-    const url = await this.#resolveUrl(scope, sourceUrl, selfHosts);
-    const icsText = await this.#fetchIcsSafely(url, selfHosts);
+    const isFile = typeof icsContent === 'string' && icsContent.length > 0;
+    const url = isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
+    const icsText = isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts);
+    const icalSource = isFile ? 'calendar_file' : 'calendar_url';
     const parsed = this.#parseOrThrow(icsText);
     const existing = await this.shootRepository.findForCalendarCompare(scope.targetId);
     const compared = compareEvents(parsed.events, existing, { ownerId: scope.targetId, fromDate });
@@ -149,7 +154,7 @@ class CalendarImportService {
           dedupe_hash: calendarDedupeHash(scope.targetId, item.uid),
           extra: {
             ical_uid: item.uid,
-            ical_source: 'calendar_url',
+            ical_source: icalSource,
             ical_sequence: item.sequence || 0
           }
         });
@@ -166,7 +171,7 @@ class CalendarImportService {
           notes: item.notes,
           extraPatch: {
             ical_uid: item.uid,
-            ical_source: 'calendar_url',
+            ical_source: icalSource,
             ical_sequence: item.sequence || 0
           }
         });
@@ -179,7 +184,7 @@ class CalendarImportService {
 
     const summary = { added, updated, skipped };
     let savedRow = await this.calendarImportRepository.findByOwnerId(scope.targetId);
-    if (savedRow && savedRow.source_url === url) {
+    if (!isFile && savedRow && savedRow.source_url === url) {
       savedRow = await this.calendarImportRepository.recordSync(scope.targetId, { summary });
     }
 
@@ -286,6 +291,16 @@ class CalendarImportService {
     }
     throw new ValidationError('Calendar URL redirected too many times');
   }
+}
+
+function assertIcsPayloadSize(icsText) {
+  if (typeof icsText !== 'string' || !icsText.trim()) {
+    throw new ValidationError('The selected .ics file is empty');
+  }
+  if (Buffer.byteLength(icsText, 'utf8') > MAX_ICS_BYTES) {
+    throw new ValidationError('Calendar file is larger than the 2 MB limit');
+  }
+  return icsText;
 }
 
 async function readBodyLimited(response, maxBytes) {

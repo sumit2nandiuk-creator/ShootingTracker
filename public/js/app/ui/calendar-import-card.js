@@ -21,6 +21,12 @@ export class CalendarImportCard {
     if (!$('#calendar-import-card')) return;
     $('#btn-cal-import-save')?.addEventListener('click', () => this.saveSource());
     $('#btn-cal-import-pull')?.addEventListener('click', () => this.pullPreview());
+    $('#btn-cal-import-upload')?.addEventListener('click', () => $('#cal-import-file')?.click());
+    $('#cal-import-file')?.addEventListener('change', (event) => {
+      const file = event.target && event.target.files ? event.target.files[0] : null;
+      if (event.target) event.target.value = '';
+      if (file) this.previewFile(file);
+    });
     $('#btn-cal-import-disconnect')?.addEventListener('click', () => this.disconnect());
 
     const modal = $('#cal-import-modal');
@@ -74,10 +80,10 @@ export class CalendarImportCard {
     if (other) {
       const target = (users || []).find((entry) => String(entry.email).toLowerCase() === viewingAs.toLowerCase());
       const name = (target && (target.name || target.email)) || viewingAs;
-      desc.textContent = `Pull events from ${name}'s iCloud "Shoots" Public Calendar link (or Google .ics URL). You preview every event before saving.`;
+      desc.textContent = `Pull events from ${name}'s iCloud "Shoots" link, Google .ics URL, or upload an .ics file. You preview every event before saving.`;
     } else {
       desc.textContent =
-        'Paste a dedicated iCloud "Shoots" Public Calendar link (or Google secret .ics URL). You preview every event before anything is saved.';
+        'Paste a dedicated iCloud "Shoots" Public Calendar link, Google .ics URL, or upload an .ics file directly. You preview every event before anything is saved.';
     }
   }
 
@@ -183,7 +189,39 @@ export class CalendarImportCard {
       this.previewState = {
         events: preview.events || [],
         counts: preview.counts || {},
-        fromDate
+        fromDate,
+        icsContent: null
+      };
+      this.#renderPreview(this.previewState);
+      const modal = $('#cal-import-modal');
+      if (modal) openOverlay(modal);
+    } catch (error) {
+      this.#notifyError(error.message);
+    } finally {
+      this.#setBusy(false);
+    }
+  }
+
+  async previewFile(file) {
+    if (this.busy || !file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      this.#notifyError('Calendar file is larger than the 2 MB limit.');
+      return;
+    }
+    const range = $('#cal-import-range')?.value || 'recent30';
+    const fromDate = CalendarImportCard.fromDateForRange(range);
+    this.#setBusy(true);
+    try {
+      const icsContent = await file.text();
+      if (!icsContent.trim()) {
+        throw new Error('The selected .ics file is empty.');
+      }
+      const preview = await this.api.previewCalendarImport({ icsContent, fromDate });
+      this.previewState = {
+        events: preview.events || [],
+        counts: preview.counts || {},
+        fromDate,
+        icsContent
       };
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
@@ -280,10 +318,12 @@ export class CalendarImportCard {
     this.#setBusy(true);
     this.#syncApplyCount();
     try {
-      const result = await this.api.applyCalendarImport({
+      const payload = {
         selectedUids,
         fromDate: this.previewState.fromDate
-      });
+      };
+      if (this.previewState.icsContent) payload.icsContent = this.previewState.icsContent;
+      const result = await this.api.applyCalendarImport(payload);
       this.status = {
         configured: result.configured,
         sourceUrl: result.sourceUrl,
@@ -314,7 +354,7 @@ export class CalendarImportCard {
 
   #setBusy(busy) {
     this.busy = busy;
-    for (const id of ['btn-cal-import-save', 'btn-cal-import-pull', 'btn-cal-import-disconnect']) {
+    for (const id of ['btn-cal-import-save', 'btn-cal-import-pull', 'btn-cal-import-upload', 'cal-import-file', 'btn-cal-import-disconnect']) {
       const el = $(`#${id}`);
       if (el) el.disabled = busy;
     }

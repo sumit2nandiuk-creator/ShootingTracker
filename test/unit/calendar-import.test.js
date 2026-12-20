@@ -275,3 +275,67 @@ test('CalendarImportService blocks private DNS resolution and redirect targets',
   });
   await assert.rejects(() => redirectToLocal.preview(DataScope.forSelf(1)), ValidationError);
 });
+
+test('CalendarImportService previews and imports uploaded .ics content without touching saved URL state', async () => {
+  const shoots = [];
+  let recordSyncCalled = false;
+  const savedRow = { source_url: 'https://p123-caldav.icloud.com/published/2/abc', last_synced_at: null, last_summary: null };
+  const service = new CalendarImportService({
+    calendarImportRepository: {
+      findByOwnerId: async () => savedRow,
+      recordSync: async () => {
+        recordSyncCalled = true;
+        return savedRow;
+      }
+    },
+    shootRepository: {
+      findForCalendarCompare: async () => shoots,
+      insertCalendarShoot: async (payload) => {
+        const id = shoots.length + 1;
+        shoots.push({ id, fee: 0, ...payload });
+        return id;
+      },
+      updateCalendarShoot: async () => false
+    },
+    schemaInitializer: { ensureApplied: async () => {} },
+    fetchImpl: async () => {
+      throw new Error('fetch must not be called for file uploads');
+    }
+  });
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Test//Test//EN',
+    'BEGIN:VEVENT',
+    'UID:show-1@theatre-schedule',
+    'DTSTART;TZID=Asia/Kolkata:20261229T183000',
+    'DTEND;TZID=Asia/Kolkata:20261229T203000',
+    'SUMMARY:Dudh Kheyechhe Myao',
+    'LOCATION:Sonarpur',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const scope = DataScope.forSelf(7);
+  const preview = await service.preview(scope, { icsContent: ics, fromDate: '2026-12-21' });
+  assert.equal(preview.sourceType, 'file');
+  assert.equal(preview.sourceUrl, null);
+  assert.equal(preview.counts.new, 1);
+  assert.equal(preview.events[0].title, 'Dudh Kheyechhe Myao');
+
+  const applied = await service.apply(scope, {
+    selectedUids: ['show-1@theatre-schedule'],
+    icsContent: ics,
+    fromDate: '2026-12-21'
+  });
+  assert.equal(applied.added, 1);
+  assert.equal(recordSyncCalled, false, 'file import must not overwrite URL sync timestamp');
+  assert.equal(shoots[0].extra.ical_source, 'calendar_file');
+
+  // Oversized inline file rejected cleanly
+  await assert.rejects(
+    () => service.preview(scope, { icsContent: 'x'.repeat(2 * 1024 * 1024 + 1) }),
+    ValidationError
+  );
+});
