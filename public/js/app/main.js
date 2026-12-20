@@ -38,6 +38,7 @@ import { AccessView } from './ui/access-view.js';
 import { ProfileView } from './ui/profile-view.js';
 import { CalendarImportCard } from './ui/calendar-import-card.js';
 import { PullToRefresh } from './ui/pull-to-refresh.js';
+import { CustomSelectManager } from './ui/custom-select.js';
 import { SiteTour } from './ui/tour.js';
 
 /** The destinations the filter bar applies to; the others hide it. */
@@ -109,6 +110,7 @@ class Application {
     this.profile = new ProfileView({ api: this.api, actions, confirm });
     this.calendarImport = new CalendarImportCard({ api: this.api, actions, confirm });
     this.dbStatus = new DatabaseStatus({ api: this.api, store: this.store });
+    this.customSelects = new CustomSelectManager();
     this.pullToRefresh = new PullToRefresh({
       onRefresh: async () => {
         await Promise.all([this.dbStatus.poll(), this.dataChanged()]);
@@ -138,7 +140,7 @@ class Application {
     this.#applyThemeChrome(this.theme.current);
     $('#btn-theme').addEventListener('click', () => this.theme.toggle());
 
-    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.calendarImport, this.pullToRefresh].forEach(
+    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.calendarImport, this.pullToRefresh, this.customSelects].forEach(
       (component) => component.mount()
     );
 
@@ -148,7 +150,7 @@ class Application {
     this.#mountPdfControls();
     $('#viewing-banner-back')?.addEventListener('click', () => this.#applyViewing(null));
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || !$('#confirm-modal').classList.contains('hidden')) return;
+      if (event.key !== 'Escape' || this.customSelects.isOpen() || !$('#confirm-modal').classList.contains('hidden')) return;
       this.shootForm.close();
       this.drawer.close();
       this.access.close();

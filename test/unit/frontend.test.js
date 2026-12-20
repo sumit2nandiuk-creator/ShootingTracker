@@ -1924,3 +1924,65 @@ test('downloadBytes avoids same-tab navigation on non-Safari browsers and keeps 
     else delete globalThis.URL;
   }
 });
+
+test('custom select helpers clamp popover placement, resolve labels and match typeahead', async () => {
+  const { computePopoverPosition, readSelectOptions, resolveSelectLabel, findTypeAheadMatch } =
+    await load('ui/custom-select.js');
+
+  const below = computePopoverPosition(
+    { left: 20, top: 80, bottom: 118, width: 180 },
+    { width: 1280, height: 800 },
+    { menuHeight: 220, minWidth: 160 }
+  );
+  assert.equal(below.placement, 'bottom');
+  assert.equal(below.left, 20);
+  assert.equal(below.width, 180);
+  assert.equal(below.top, 124);
+  assert.equal(below.bottom, null);
+
+  // Near bottom-right edge: clamps left and flips above trigger
+  const flipped = computePopoverPosition(
+    { left: 1180, top: 700, bottom: 738, width: 90 },
+    { width: 1280, height: 760 },
+    { menuHeight: 240, minWidth: 160 }
+  );
+  assert.equal(flipped.placement, 'top');
+  assert.equal(flipped.width, 160);
+  assert.equal(flipped.left, 1112);
+  assert.equal(flipped.bottom, 66);
+  assert.equal(flipped.top, null);
+
+  const options = readSelectOptions({
+    selectedIndex: 1,
+    options: [
+      { value: 'jan', textContent: 'January', disabled: false, selected: false },
+      { value: 'jun', textContent: 'June', disabled: false, selected: true },
+      { value: 'jul', textContent: 'July', disabled: true, selected: false },
+      { value: 'dec', textContent: 'December', disabled: false, selected: false }
+    ]
+  });
+  assert.equal(options.length, 4);
+  assert.equal(options[1].selected, true);
+  assert.equal(options[2].disabled, true);
+  assert.equal(findTypeAheadMatch(options, 'ju', 1), 1, 'skips disabled July and wraps back to June');
+  assert.equal(findTypeAheadMatch(options, 'jul', 1), -1, 'does not match disabled July');
+  assert.equal(findTypeAheadMatch(options, 'd', 1), 3);
+  assert.equal(findTypeAheadMatch(options, 'j', 1), 0, 'wraps around to January');
+
+  assert.equal(resolveSelectLabel({ getAttribute: (name) => (name === 'aria-label' ? 'Month' : null) }), 'Month');
+  assert.equal(
+    resolveSelectLabel(
+      { id: 'pdf-year', getAttribute: () => null },
+      { querySelector: (sel) => (sel === 'label[for="pdf-year"]' ? { textContent: ' Select year ' } : null) }
+    ),
+    'Select year'
+  );
+  assert.equal(
+    resolveSelectLabel({
+      id: '',
+      getAttribute: () => null,
+      closest: () => ({ querySelector: () => ({ textContent: 'Coordinator' }) })
+    }),
+    'Coordinator'
+  );
+});
