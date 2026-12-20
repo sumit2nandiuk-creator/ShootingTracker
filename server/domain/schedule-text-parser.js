@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { containsBengali, convertBengaliLineToEnglish } = require('./bengali-schedule');
 
 const MAX_SCHEDULE_TEXT_BYTES = 256 * 1024;
 const MAX_TITLE_LEN = 240;
@@ -69,12 +70,28 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
   let activeDate = null;
   let activeVenue = null;
 
-  const events = [];
-  const rawLines = input.split(/\r?\n/).map(stripBulletAndMarkdown).filter(Boolean);
+  let sawBengali = false;
+  const preparedLines = [];
+  for (const raw of input.split(/\r?\n/)) {
+    const rawTrimmed = raw.trim();
+    if (!rawTrimmed) continue;
+    const strippedOriginal = stripBulletAndMarkdown(rawTrimmed);
+    if (!strippedOriginal) continue;
+    const isBn = containsBengali(strippedOriginal);
+    if (isBn) sawBengali = true;
+    const text = isBn ? convertBengaliLineToEnglish(strippedOriginal) : strippedOriginal;
+    if (!text) continue;
+    preparedLines.push({ original: strippedOriginal, text, convertedFromBengali: isBn });
+  }
 
-  for (let i = 0; i < rawLines.length; i += 1) {
-    const cleanedLine = rawLines[i];
-    const nextLine = rawLines[i + 1] || '';
+  const lineEntries = coalesceContinuationLines(preparedLines);
+  const events = [];
+
+  for (let i = 0; i < lineEntries.length; i += 1) {
+    const entry = lineEntries[i];
+    const cleanedLine = entry.text;
+    const nextLine = lineEntries[i + 1] ? lineEntries[i + 1].text : '';
+    const originalText = entry.convertedFromBengali ? entry.original : null;
 
     // 1. Check section header (e.g., "Upcoming performance schedule", "Rehearsal schedule (note)")
     const headingCandidate = cleanedLine.replace(/\([^)]*\)/g, '').trim();
@@ -100,11 +117,21 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
     }
 
     // 3. Split line into dash-delimited segments (em-dash, en-dash, or spaced hyphen)
-    const segments = splitSegments(cleanedLine);
+    let segments = splitSegments(cleanedLine);
     if (!segments.length) continue;
 
-    const first = segments[0];
-    const parsedDate = parseDateToken(first, { currentMonth, currentYear, refYear, refMonth, refDay });
+    let first = segments[0];
+    let parsedDate = parseDateToken(first, { currentMonth, currentYear, refYear, refMonth, refDay });
+
+    // Support comma-separated date + venue headers (e.g., "1 January 2027, Academy")
+    if (!parsedDate && segments.length === 1) {
+      const commaDate = splitLeadingDateComma(cleanedLine, { currentMonth, currentYear, refYear, refMonth, refDay });
+      if (commaDate) {
+        parsedDate = commaDate.parsedDate;
+        segments = [commaDate.datePart, commaDate.rest];
+        first = segments[0];
+      }
+    }
 
     if (parsedDate) {
       activeDate = parsedDate.date;
@@ -116,15 +143,15 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
       if (!rest.length) continue;
 
       const nextIsChildTime = isChildTimeLine(nextLine);
-      // Parent header like "1 January 2027 — Academy" followed by child time lines
-      // (or a single venue token in a non-rehearsal section)
+      // Parent header like "1 January 2027 — Academy" or "1 January 2027, Academy"
+      // followed by one or more child time lines.
       if (
         rest.length === 1 &&
         !extractTimeRange(rest[0]).startTime &&
         !hasPeriodPrefix(rest[0]) &&
-        !/^show\s+at\b/i.test(rest[0]) &&
+        !/^(?:show|performance|shoot)\b/i.test(rest[0]) &&
         !parseParens(rest[0]).notes.length &&
-        (nextIsChildTime || sectionKind !== 'rehearsal')
+        nextIsChildTime
       ) {
         activeVenue = rest[0].trim().slice(0, MAX_VENUE_LEN) || null;
         continue;
@@ -133,7 +160,8 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
       const produced = buildEventsFromRest(rest, {
         date: activeDate,
         fallbackVenue: null,
-        sectionKind
+        sectionKind,
+        originalText
       });
       events.push(...produced);
       continue;
@@ -148,7 +176,8 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
           date: activeDate,
           fallbackVenue: activeVenue,
           sectionKind,
-          forcedTime: timeRange
+          forcedTime: timeRange,
+          originalText
         });
         events.push(...produced);
         continue;
@@ -161,7 +190,8 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
           date: activeDate,
           fallbackVenue: activeVenue,
           sectionKind,
-          forcedTime: colonTime.timeRange
+          forcedTime: colonTime.timeRange,
+          originalText
         });
         events.push(...produced);
       }
@@ -188,7 +218,61 @@ function parseScheduleText(rawText, { now = new Date() } = {}) {
     return a.title.localeCompare(b.title);
   });
 
-  return { events, cancelledCount: 0, selfSkippedCount: 0, invalidCount: 0 };
+  return {
+    events,
+    sourceLanguage: sawBengali ? 'bn' : 'en',
+    cancelledCount: 0,
+    selfSkippedCount: 0,
+    invalidCount: 0
+  };
+}
+
+function coalesceContinuationLines(entries) {
+  const out = [];
+  for (const entry of entries) {
+    const prev = out[out.length - 1];
+    if (prev) {
+      // Standalone parenthetical line (e.g., "(বেণুর থেকে জানতে হবে)" -> "(to confirm with Benu)")
+      if (/^\([^)]+\)$/.test(entry.text)) {
+        prev.text = `${prev.text} ${entry.text}`.trim();
+        prev.original = `${prev.original} ${entry.original}`.trim();
+        prev.convertedFromBengali = prev.convertedFromBengali || entry.convertedFromBengali;
+        continue;
+      }
+
+      // Wrapped title after a "Show, Venue" line missing its play title (e.g., "20 - Show, Tapan Theatre" + "Cholo Potol Tuli")
+      const looksLikeIncompleteShow =
+        /^\d{1,2}(?:\s+[A-Za-z]+(?:\s+20\d{2})?)?\s*[-–—]\s*(?:show|performance|shoot)(?:[,:\s\-–—]+[^,]+)?$/i.test(prev.text) &&
+        !/,\s*[^,]+,\s*[^,]+/.test(prev.text);
+      const isPlainContinuation =
+        !FULL_MONTH_LINE_RE.test(entry.text) &&
+        !isSectionHeading(entry.text.replace(/\([^)]*\)/g, '').trim()) &&
+        !startsWithDateOrTime(entry.text, { hasActiveDate: true, hasMonth: true }) &&
+        !splitLeadingDateComma(entry.text, { currentMonth: 1, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 }) &&
+        !hasPeriodPrefix(entry.text) &&
+        !/\s+\/\s+/.test(entry.text);
+
+      if (looksLikeIncompleteShow && isPlainContinuation) {
+        prev.text = `${prev.text}, ${entry.text}`.trim();
+        prev.original = `${prev.original} — ${entry.original}`.trim();
+        prev.convertedFromBengali = prev.convertedFromBengali || entry.convertedFromBengali;
+        continue;
+      }
+    }
+    out.push({ ...entry });
+  }
+  return out;
+}
+
+function splitLeadingDateComma(line, ctx) {
+  const idx = line.indexOf(',');
+  if (idx <= 0) return null;
+  const datePart = line.slice(0, idx).trim();
+  const rest = line.slice(idx + 1).trim();
+  if (!datePart || !rest) return null;
+  const parsedDate = parseDateToken(datePart, ctx);
+  if (!parsedDate) return null;
+  return { datePart, rest, parsedDate };
 }
 
 function isChildTimeLine(line) {
@@ -198,7 +282,7 @@ function isChildTimeLine(line) {
   return Boolean(splitLeadingTimeColon(line));
 }
 
-function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, forcedTime = null }) {
+function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, forcedTime = null, originalText = null }) {
   const joined = restSegments.join(' — ');
 
   // Split multi-session lines like "Afternoon: Shesh Proshno / Evening: Cholo Potol Tuli"
@@ -206,7 +290,7 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
     const parts = joined.split(/\s+\/\s+/).map((p) => p.trim()).filter(Boolean);
     if (parts.length >= 2 && parts.every((p) => PERIOD_PREFIX_RE.test(p) || Boolean(extractTimeRange(p).startTime))) {
       return parts.flatMap((part) =>
-        buildEventsFromRest([part], { date, fallbackVenue, sectionKind, forcedTime })
+        buildEventsFromRest([part], { date, fallbackVenue, sectionKind, forcedTime, originalText })
       );
     }
   }
@@ -218,8 +302,14 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
   const extraNotes = [];
   let explicitShow = false;
 
-  if (restSegments.length === 1) {
-    const seg = restSegments[0];
+  // Handle ["Show", "Sonarpur, Dudh Kheyechhe Myao"] -> collapse to single "Show - Sonarpur, Dudh Kheyechhe Myao"
+  let effectiveSegments = restSegments;
+  if (restSegments.length >= 2 && /^(?:show|performance|shoot)$/i.test(restSegments[0].trim())) {
+    effectiveSegments = [`${restSegments[0].trim()} - ${restSegments.slice(1).join(' — ')}`];
+  }
+
+  if (effectiveSegments.length === 1) {
+    const seg = effectiveSegments[0];
     const parsedShowAt = parseShowAtSegment(seg);
     if (parsedShowAt) {
       venue = parsedShowAt.venue || venue;
@@ -259,8 +349,8 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
     }
   } else {
     // 2+ segments, e.g., ["Academy, 2:30 pm", "Dudh Kheyechhe Myao"] or ["Tapan Theatre, 6:45 pm", "Cholo Potol Tuli (invited show)"]
-    const metaSeg = restSegments[0];
-    const lastSeg = restSegments.slice(1).join(' — ');
+    const metaSeg = effectiveSegments[0];
+    const lastSeg = effectiveSegments.slice(1).join(' — ');
     const metaTime = extractTimeRange(metaSeg);
     if (metaTime.startTime && !startTime) {
       startTime = metaTime.startTime;
@@ -310,7 +400,7 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
     .digest('hex')
     .slice(0, 12);
 
-  return [{
+  const event = {
     uid: `wa-${uidHash}@whatsapp-schedule`,
     title: finalTitle,
     shoot_date: date,
@@ -321,11 +411,19 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
     notes: finalNotes,
     sequence: 0,
     recurring: false
-  }];
+  };
+  if (originalText) event.originalText = originalText;
+  return [event];
 }
 
 function parseShowAtSegment(seg) {
-  const match = seg.match(/^(?:show|performance|shoot)\s+(?:at|@)\s+([^,]+),\s*(.+)$/i);
+  // Matches:
+  //   "Show at Academy, Dudh Kheyechhe Myao"
+  //   "Show @ Tapan Theatre, Cholo Potol Tuli"
+  //   "Show - Sonarpur, Dudh Kheyechhe Myao"
+  //   "Show, Tapan Theatre, Cholo Potol Tuli"
+  //   "Show Academy, Dudh Kheyechhe Myao"
+  const match = seg.match(/^(?:show|performance|shoot)(?:\s+(?:at|@)\s+|\s*[,:\-–—]\s*|\s+)([^,]+),\s*(.+)$/i);
   if (!match) return null;
   const venueRaw = match[1].trim();
   const restRaw = match[2].trim();
@@ -371,12 +469,13 @@ function startsWithDateOrTime(line, { hasActiveDate, hasMonth }) {
   const first = splitSegments(line)[0] || '';
   if (DMY_TEXT_RE.test(first) || MDY_TEXT_RE.test(first) || ISO_DATE_RE.test(first) || NUMERIC_DATE_RE.test(first)) return true;
   if (hasMonth && BARE_DAY_RE.test(first)) return true;
+  if (splitLeadingDateComma(line, { currentMonth: hasMonth ? 1 : null, currentYear: 2026, refYear: 2026, refMonth: 1, refDay: 1 })) return true;
   if (hasActiveDate && (Boolean(extractTimeRange(first).startTime) || Boolean(splitLeadingTimeColon(line)))) return true;
   return false;
 }
 
 function isSectionHeading(text) {
-  if (!text || text.length > 60) return false;
+  if (!text || text.length > 100) return false;
   return /\b(rehearsal|performance|schedule|upcoming\s+show|shows?|shoots?|bookings?|dates?)\b/i.test(text);
 }
 

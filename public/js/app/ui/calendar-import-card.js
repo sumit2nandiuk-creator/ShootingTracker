@@ -192,7 +192,8 @@ export class CalendarImportCard {
         counts: preview.counts || {},
         fromDate,
         icsContent: null,
-        scheduleText: null
+        scheduleText: null,
+        sourceLanguage: null
       };
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
@@ -224,7 +225,8 @@ export class CalendarImportCard {
         counts: preview.counts || {},
         fromDate,
         icsContent,
-        scheduleText: null
+        scheduleText: null,
+        sourceLanguage: null
       };
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
@@ -253,7 +255,8 @@ export class CalendarImportCard {
         counts: preview.counts || {},
         fromDate,
         icsContent: null,
-        scheduleText: raw
+        scheduleText: raw,
+        sourceLanguage: preview.sourceLanguage || 'en'
       };
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
@@ -265,11 +268,20 @@ export class CalendarImportCard {
     }
   }
 
-  #renderPreview({ events, counts }) {
+  #renderPreview({ events, counts, sourceLanguage, scheduleText }) {
+    const titleEl = $('#cal-import-modal-title');
+    if (titleEl) {
+      titleEl.textContent = sourceLanguage === 'bn'
+        ? 'Preview Bengali → English Schedule'
+        : scheduleText
+          ? 'Preview Pasted Schedule'
+          : 'Preview Calendar Events';
+    }
     const actionable = events.filter((e) => e.status === 'new' || e.status === 'updated');
     const summaryEl = $('#cal-import-summary');
     if (summaryEl) {
       const notes = [];
+      if (sourceLanguage === 'bn') notes.push('Converted from Bengali to English');
       const nonDupNew = Math.max(0, (counts.new || 0) - (counts.duplicates || 0));
       if (nonDupNew) notes.push(`${nonDupNew} new`);
       if (counts.duplicates) {
@@ -314,6 +326,12 @@ export class CalendarImportCard {
               ? `Updated (${escapeHtml((event.changedFields || []).join(', '))})`
               : 'New';
         const details = [CalendarImportCard.formatEventWhen(event), event.venue].filter(Boolean).join(' · ');
+        const noteLine = event.notes
+          ? `<span class="cal-import-item-note">Notes: ${escapeHtml(event.notes)}</span>`
+          : '';
+        const origLine = event.originalText
+          ? `<span class="cal-import-orig-note">From Bengali: ${escapeHtml(event.originalText)}</span>`
+          : '';
         let dupNote = '';
         if (event.possibleDuplicate) {
           const prefix = isFileDup ? 'Matches another entry in this import' : 'Matches existing entry';
@@ -332,6 +350,8 @@ export class CalendarImportCard {
                 <span class="cal-import-badge ${badgeClass}">${badgeLabel}</span>
               </span>
               <span class="muted small">${escapeHtml(details)}${event.recurring ? ' · Recurring' : ''}</span>
+              ${noteLine}
+              ${origLine}
               ${dupNote}
             </span>
           </label>
