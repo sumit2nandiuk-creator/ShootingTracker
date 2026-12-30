@@ -3,7 +3,9 @@
 const { AccessPolicy } = require('../domain/access-policy');
 const { withTranslatedErrors } = require('../persistence/pg-error-translator');
 
-const USER_COLUMNS = 'id, email, name, role, is_active, tour_completed';
+// `has_password` is derived in SQL so the hash itself never enters a cached
+// user row or an API response.
+const USER_COLUMNS = 'id, email, name, role, is_active, tour_completed, (password_hash IS NOT NULL) AS has_password';
 
 /** SQL for `app_users` — the list of accounts allowed to sign in. */
 class UserRepository {
@@ -26,6 +28,30 @@ class UserRepository {
   async findById(id) {
     const result = await this.database.query(`SELECT ${USER_COLUMNS} FROM app_users WHERE id = $1`, [id]);
     return result.rows[0] || null;
+  }
+
+  /**
+   * Credentials for password sign-in, read straight from the database (never
+   * through the cached user directory).
+   */
+  async findCredentialsByEmail(email) {
+    const normalized = AccessPolicy.normalizeEmail(email);
+    if (!normalized) return null;
+    const result = await this.database.query(
+      'SELECT id, email, name, role, is_active, tour_completed, password_hash FROM app_users WHERE lower(email) = $1',
+      [normalized]
+    );
+    return result.rows[0] || null;
+  }
+
+  /** @returns {Promise<boolean>} whether a row was updated */
+  async setPasswordHash(email, passwordHash) {
+    const result = await this.database.query(
+      `UPDATE app_users SET password_hash = $2, password_updated_at = now()
+       WHERE lower(email) = $1`,
+      [AccessPolicy.normalizeEmail(email), passwordHash]
+    );
+    return result.rowCount > 0;
   }
 
   async list() {

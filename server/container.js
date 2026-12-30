@@ -110,6 +110,7 @@ function createContainer({ config, logger, database }) {
     schemaInitializer
   });
   const authenticationService = new AuthenticationService({
+    userRepository: repositories.userRepository,
     identityVerifier,
     userDirectory,
     accessService,

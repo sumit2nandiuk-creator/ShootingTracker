@@ -8,6 +8,11 @@
   const agree = document.getElementById('consent-agree');
   const confirmButton = document.getElementById('consent-confirm');
   const cancelButton = document.getElementById('consent-cancel');
+  const passwordForm = document.getElementById('password-form');
+  const passwordRule = document.getElementById('password-rule');
+  const emailInput = document.getElementById('login-email');
+  const passwordInput = document.getElementById('login-password');
+  const passwordButton = document.getElementById('password-submit');
 
   let busy = false;
   let pendingCredential = null; // held while the consent form is on screen
@@ -20,6 +25,13 @@
   function setBusy(isBusy) {
     busy = isBusy;
     button.classList.toggle('disabled', isBusy);
+    if (passwordButton) {
+      passwordButton.disabled = isBusy;
+      passwordButton.classList.toggle('busy', isBusy);
+    }
+    for (const input of [emailInput, passwordInput]) {
+      if (input) input.disabled = isBusy;
+    }
   }
 
   async function post(url, body) {
@@ -56,6 +68,37 @@
       setBusy(false);
     }
   }
+
+  /* ---------------- email + password ---------------- */
+
+  /**
+   * Sign in with the password saved in the account's Profile page. The server
+   * still checks the allow-list, so a valid password on a deactivated account
+   * is refused like any other sign-in.
+   */
+  async function signInWithPassword(event) {
+    if (event) event.preventDefault();
+    if (busy) return;
+    const email = (emailInput.value || '').trim();
+    const password = passwordInput.value || '';
+    if (!email || !password) {
+      setMessage('Enter your email and password.', 'error');
+      return;
+    }
+    setBusy(true);
+    setMessage('Signing you in…');
+    try {
+      const result = await post('/api/auth/password', { email, password });
+      setMessage(`Signed in as ${result.user.email}`, 'success');
+      window.location.replace('/');
+    } catch (error) {
+      setMessage(error.message, 'error');
+      passwordInput.value = '';
+      setBusy(false);
+    }
+  }
+
+  if (passwordForm) passwordForm.addEventListener('submit', signInWithPassword);
 
   /* ---------------- first-time consent ---------------- */
 
@@ -116,7 +159,12 @@
       }
       const config = await configResponse.json();
       if (!config.clientId) {
-        setMessage('Google sign-in needs GOOGLE_CLIENT_ID configured on the server.', 'error');
+        // Google is not configured on this server — the password form is the
+        // only way in, so hide the Google block rather than block the page.
+        document.getElementById('signin-block').querySelector('.access-note')?.remove();
+        button.hidden = true;
+        if (passwordRule) passwordRule.hidden = true;
+        setMessage('');
         return;
       }
 

@@ -56,6 +56,12 @@ class ConflictError extends AppError {
   }
 }
 
+class RateLimitError extends AppError {
+  constructor(message = 'Too many attempts. Please try again later.', details) {
+    super(message, { status: 429, code: 'rate_limited', details });
+  }
+}
+
 class ServiceUnavailableError extends AppError {
   constructor(message, options = {}) {
     super(message, { status: 503, code: 'service_unavailable', expose: true, ...options });
@@ -76,6 +82,7 @@ module.exports = {
   ForbiddenError,
   NotFoundError,
   ConflictError,
+  RateLimitError,
   ServiceUnavailableError,
   ConfigurationError
 };

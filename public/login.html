@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f4f3f9" />
   <title>Sign in · Income Tracker</title>
-  <link rel="stylesheet" href="/css/login.css?v=3" />
+  <link rel="stylesheet" href="/css/login.css?v=4" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=7" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="/js/login.js?v=4" defer></script>
+  <script src="/js/login.js?v=5" defer></script>
 </head>
 <body>
   <main class="login-layout">
@@ -43,9 +43,19 @@
         <div id="signin-block">
           <span class="panel-kicker">PRIVATE WORKSPACE</span>
           <h2 id="welcome-title">Welcome</h2>
-          <p class="panel-copy">Sign in with Google to open your workspace.</p>
-          <div class="access-note"><span class="lock-icon" aria-hidden="true">⌑</span><div><strong>Google sign-in</strong><span>Members on file sign straight in. New accounts create their profile in one extra step.</span></div></div>
+          <p class="panel-copy">Sign in with Google, or with the email and password saved in your profile.</p>
+          <div class="access-note"><span class="lock-icon" aria-hidden="true">⌑</span><div><strong>Members only</strong><span>Only accounts on the workspace list can sign in. New Google accounts create their profile in one extra step.</span></div></div>
           <div id="google-button" class="google-button" aria-label="Sign in with Google"></div>
+
+          <div class="panel-rule" id="password-rule"><span></span><i>OR USE A PASSWORD</i><span></span></div>
+          <form id="password-form" class="password-form" novalidate>
+            <label class="password-label" for="login-email">Email</label>
+            <input id="login-email" class="password-input" type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" />
+            <label class="password-label" for="login-password">Password</label>
+            <input id="login-password" class="password-input" type="password" name="password" autocomplete="current-password" placeholder="Your password" />
+            <button id="password-submit" class="password-submit" type="submit">Sign in with password</button>
+          </form>
+          <p class="password-hint">No password yet? Sign in with Google, then set one from your Profile page.</p>
         </div>
 
         <!-- first-time visitors: consent before the profile is created -->
@@ -67,7 +77,7 @@
 
         <p id="auth-message" class="auth-message" role="status" aria-live="polite">Preparing secure sign-in…</p>
         <div class="panel-rule"><span></span><i>PRIVATE BY DESIGN</i><span></span></div>
-        <p class="privacy-copy">Your Google account is used to verify who you are; your password is never shared with Income Tracker.</p>
+        <p class="privacy-copy">Sign-in is checked against this workspace's member list. Passwords are stored only as a one-way hash.</p>
       </div>
       <footer class="panel-footer"><span>© Income Tracker</span><span><i></i> Secure sign-in</span></footer>
     </section>

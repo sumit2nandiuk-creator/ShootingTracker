@@ -54,6 +54,15 @@ export class ShootingTrackerApi {
     return this.client.post('/api/auth/me/tour-completed');
   }
 
+  /**
+   * Set the signed-in account's password, or change an existing one.
+   *
+   * @param {{ currentPassword?: string, newPassword: string }} body
+   */
+  setPassword(body) {
+    return this.client.put('/api/auth/password', body);
+  }
+
   /* ---- reference data ---- */
   health() {
     return this.client.get('/api/health');

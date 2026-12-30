@@ -280,7 +280,7 @@ test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, ca
     new SchemaInitializer({
       database: { query: async () => ({ rows: [row] }) }
     });
-  const base = { has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 1, has_expenses: true };
+  const base = { has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 1, has_expenses: true, has_password_hash: 1 };
   assert.deepEqual(
     await mk({ ...base, has_users: false }).inspect(),
     { needed: true, reason: 'fresh' }
@@ -308,6 +308,10 @@ test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, ca
   assert.deepEqual(
     await mk({ ...base, has_expenses: false }).inspect(),
     { needed: true, reason: 'missing-expenses' }
+  );
+  assert.deepEqual(
+    await mk({ ...base, has_password_hash: 0 }).inspect(),
+    { needed: true, reason: 'missing-password-hash' }
   );
   assert.deepEqual(
     await mk(base).inspect(),

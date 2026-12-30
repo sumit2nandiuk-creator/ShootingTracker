@@ -125,6 +125,87 @@ test('consent completes a first sign-in with a session cookie', async () => {
   });
 });
 
+test('password sign-in signs in and sets the same session cookie', async () => {
+  const seen = [];
+  const services = {
+    authenticationService: {
+      describeClientConfig: () => ({ clientId: null, passwordEnabled: true }),
+      resolveCurrentUser: async () => null,
+      signInWithPassword: async (email, password, context) => {
+        seen.push({ email, password, ip: context && context.ip });
+        return { user: { email: 'p@example.com', name: 'P', hasPassword: true }, token: 'signed-token' };
+      }
+    }
+  };
+  await withApp({ user: null, services }, async (server) => {
+    const response = await server.request('/api/auth/password', {
+      method: 'POST',
+      body: { email: 'p@example.com', password: 'secret-password' }
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, { user: { email: 'p@example.com', name: 'P', hasPassword: true } });
+    assert.match(response.headers.get('set-cookie'), /shootingtracker_session=signed-token/);
+    assert.deepEqual(seen.map(({ email, password }) => ({ email, password })), [
+      { email: 'p@example.com', password: 'secret-password' }
+    ]);
+  });
+});
+
+test('a failed password sign-in is refused without a cookie', async () => {
+  const services = {
+    authenticationService: {
+      describeClientConfig: () => ({ clientId: null, passwordEnabled: true }),
+      resolveCurrentUser: async () => null,
+      signInWithPassword: async () => {
+        const { UnauthorizedError } = require('../../server/core/errors');
+        throw new UnauthorizedError('Incorrect email or password.');
+      }
+    }
+  };
+  await withApp({ user: null, services }, async (server) => {
+    const response = await server.request('/api/auth/password', {
+      method: 'POST',
+      body: { email: 'p@example.com', password: 'wrong' }
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(response.body, { error: 'Incorrect email or password.' });
+    assert.equal(response.headers.get('set-cookie'), null);
+  });
+});
+
+test('setting a password needs a session and is saved for the signed-in account', async () => {
+  const calls = [];
+  const services = {
+    authenticationService: {
+      describeClientConfig: () => ({ clientId: 'test-client-id' }),
+      resolveCurrentUser: async (req) => (req.headers['x-test-signed-in'] ? { email: 'owner@example.com' } : null),
+      setPassword: async (user, body) => {
+        calls.push({ user, body });
+        return { ok: true, hasPassword: true };
+      }
+    }
+  };
+  await withApp({ user: null, services }, async (server) => {
+    const anonymous = await server.request('/api/auth/password', {
+      method: 'PUT',
+      body: { newPassword: 'brand-new-pass' }
+    });
+    assert.equal(anonymous.status, 401);
+    assert.equal(calls.length, 0);
+
+    const signedIn = await server.request('/api/auth/password', {
+      method: 'PUT',
+      body: { currentPassword: 'old-password', newPassword: 'brand-new-pass' },
+      headers: { 'x-test-signed-in': '1' }
+    });
+    assert.equal(signedIn.status, 200);
+    assert.deepEqual(signedIn.body, { ok: true, hasPassword: true });
+    assert.deepEqual(calls, [
+      { user: { email: 'owner@example.com' }, body: { currentPassword: 'old-password', newPassword: 'brand-new-pass' } }
+    ]);
+  });
+});
+
 test('the tour-completed flag is saved for the signed-in account', async () => {
   const calls = [];
   const services = {
