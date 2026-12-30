@@ -27,7 +27,7 @@ test('normalizeCalendarSourceUrl converts webcal:// to https:// and blocks unsaf
   assert.throws(() => normalizeCalendarSourceUrl('https://192.168.1.5/cal.ics'), /Private IP/);
   assert.throws(
     () => normalizeCalendarSourceUrl('https://app.example.com/api/calendar/token123.ics', { selfHosts: ['app.example.com'] }),
-    /Income Tracker sync link/
+    /Financial Tracker sync link/
   );
   assert.throws(() => normalizeCalendarSourceUrl('https://user:pass@icloud.com/a.ics'), /credentials/);
 });

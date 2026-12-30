@@ -38,7 +38,7 @@ const BENGALI_MONTHS = [
 ];
 
 // Longest-first phrase & word glossary for Bengali theatre/shoot schedules.
-// Spellings align with the English schedule convention used across Income Tracker.
+// Spellings align with the English schedule convention used across Financial Tracker.
 const BENGALI_GLOSSARY = [
   // Multi-word schedule phrases & section headings
   ['বিস্তারিত রিহার্সাল তালিকা', 'detailed rehearsal schedule'],

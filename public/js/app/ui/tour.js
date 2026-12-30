@@ -28,7 +28,7 @@ const STEPS = [
   {
     index: 0,
     target: null,
-    title: 'Welcome to Income Tracker',
+    title: 'Welcome to Financial Tracker',
     body: 'Track your income, payments and upcoming work — in one place. This takes about a minute.'
   },
   {
@@ -95,7 +95,7 @@ export class SiteTour {
     overlay.className = 'tour-overlay';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', 'Income Tracker tour');
+    overlay.setAttribute('aria-label', 'Financial Tracker tour');
     overlay.innerHTML = `
       <div class="tour-highlight"></div>
       <div class="tour-card">

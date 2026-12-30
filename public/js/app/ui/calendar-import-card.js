@@ -245,7 +245,7 @@ export class CalendarImportCard {
   async disconnect() {
     if (this.busy || !this.status?.configured) return;
     const ok = await this.confirm(
-      'Disconnecting removes the saved calendar link. Entries already imported into Income Tracker will stay untouched.',
+      'Disconnecting removes the saved calendar link. Entries already imported into Financial Tracker will stay untouched.',
       { title: 'Disconnect calendar link?', confirmLabel: 'Disconnect' }
     );
     if (!ok) return;
@@ -399,7 +399,7 @@ export class CalendarImportCard {
       if (counts.sameDate) notes.push(`${counts.sameDate} with same-date entry in app`);
       if (counts.unchanged) notes.push(`${counts.unchanged} already synced`);
       if (counts.cancelled) notes.push(`${counts.cancelled} cancelled skipped`);
-      if (counts.selfSkipped) notes.push(`${counts.selfSkipped} Income Tracker event${counts.selfSkipped === 1 ? '' : 's'} skipped`);
+      if (counts.selfSkipped) notes.push(`${counts.selfSkipped} Financial Tracker event${counts.selfSkipped === 1 ? '' : 's'} skipped`);
       if (unrecognizedLines.length) {
         notes.push(`${unrecognizedLines.length} line${unrecognizedLines.length === 1 ? '' : 's'} unrecognized`);
       } else if (counts.invalid) {

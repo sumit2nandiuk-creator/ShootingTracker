@@ -184,7 +184,7 @@
       };
       render();
     } catch (_error) {
-      setMessage('Could not reach Income Tracker. Please refresh and try again.', 'error');
+      setMessage('Could not reach Financial Tracker. Please refresh and try again.', 'error');
     }
   }
 

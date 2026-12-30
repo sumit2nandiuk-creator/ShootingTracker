@@ -543,3 +543,31 @@ test('the sign-in page is told password sign-in is available', () => {
   const { service } = { service: new AuthenticationService({ identityVerifier: {}, userDirectory: {}, accessService: {}, sessionService: sessionService() }) };
   assert.deepEqual(service.describeClientConfig(), { clientId: null, passwordEnabled: true });
 });
+
+test('one account can sign in with Google and, later, with a password', async () => {
+  const account = {
+    id: 5,
+    email: 'both@example.com',
+    name: 'Both',
+    role: 'member',
+    is_active: true,
+    tour_completed: true,
+    password_hash: await hashPassword('secret-password')
+  };
+  const service = new AuthenticationService({
+    identityVerifier: { verify: async () => ({ email: 'both@example.com', name: 'Both' }) },
+    userDirectory: { lookup: async () => account, invalidate() {} },
+    accessService: {},
+    sessionService: sessionService(),
+    userRepository: { findCredentialsByEmail: async () => account, setPasswordHash: async () => true },
+    googleClientId: CLIENT_ID
+  });
+
+  const withGoogle = await service.signInWithGoogle('google-credential');
+  const withPassword = await service.signInWithPassword('both@example.com', 'secret-password');
+
+  assert.ok(withGoogle.token, 'Google still works after a password is set');
+  assert.ok(withPassword.token, 'the password works on the same account');
+  assert.equal(withGoogle.user.email, withPassword.user.email);
+  assert.deepEqual(service.sessionService.read(withGoogle.token), service.sessionService.read(withPassword.token));
+});

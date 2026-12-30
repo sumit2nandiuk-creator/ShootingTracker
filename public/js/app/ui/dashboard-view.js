@@ -33,6 +33,20 @@ export class DashboardView {
         if (bar) this.actions.notify(`${bar.dataset.lbl}: ${formatMoney(bar.dataset.val)}`);
       });
     }
+    const expenseChart = $('#chart-expense');
+    if (expenseChart) {
+      const activate = (event) => {
+        const bar = event.target.closest('.bar[data-lbl]');
+        if (!bar) return;
+        this.actions.notify(`${bar.dataset.lbl}: ${formatMoney(bar.dataset.val)} in expenses`);
+      };
+      expenseChart.addEventListener('click', activate);
+      expenseChart.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        activate(event);
+      });
+    }
     const netChart = $('#chart-net');
     if (netChart) {
       const activate = (event) => {
@@ -100,6 +114,7 @@ export class DashboardView {
     <div class="kpi amber" data-goto='{"paymentStatus":"outstanding"}' role="button" tabindex="0"><div class="kpi-label">Outstanding</div><div class="kpi-value">${formatMoney(kpi.outstanding)}</div><div class="kpi-sub">${kpi.outstandingshoots ?? 0} Entries with a Balance</div></div>`;
 
     this.#renderEarnings(summary.monthly || [], daily);
+    this.#renderExpenseChart(summary.netMonthly || []);
     this.#renderNetChart(summary.netMonthly || []);
     this.#renderAveragePayments(summary.monthly || []);
     this.#renderStatusDonut(summary.byStatus || []);
@@ -181,6 +196,53 @@ export class DashboardView {
       max
     })));
     range.textContent = `${label(months[0].ym)} – ${label(months[months.length - 1].ym)}`;
+  }
+
+  /**
+   * Monthly spending, drawn in red so it reads as the mirror image of the
+   * earnings chart. Data comes from `netMonthly`, the only per-month series
+   * that carries expenses (booked fees have no expense counterpart).
+   */
+  #renderExpenseChart(monthly) {
+    const wrap = $('#chart-expense');
+    const range = $('#chart-expense-range');
+    if (!wrap) return;
+    const label = (ym) => {
+      const [year, month] = String(ym).split('-').map(Number);
+      return `${MONTH_SHORT[month - 1]} ${String(year).slice(2)}`;
+    };
+
+    if (!monthly || !monthly.length) {
+      wrap.innerHTML = '<div class="empty">No expenses yet</div>';
+      if (range) range.textContent = '';
+      return;
+    }
+
+    const viewportWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
+    const chartWidth = wrap.clientWidth || Math.max(0, viewportWidth - CARD_CHROME_PX);
+    const currentMonth = dayKey(this.now()).slice(0, 7);
+    const months = expenseMonths(monthly, chartWidth, viewportWidth, currentMonth);
+    if (!months.length) {
+      wrap.innerHTML = '<div class="empty">No expenses yet</div>';
+      if (range) range.textContent = '';
+      return;
+    }
+
+    const max = Math.max(...months.map((month) => month.amount), 1);
+    wrap.innerHTML = barChart(
+      months.map((month) => ({
+        label: label(month.ym),
+        axis: label(month.ym),
+        value: month.amount,
+        max,
+        detail: `${label(month.ym)} — ${formatMoney(month.amount)} in expenses`
+      })),
+      'expense'
+    );
+    if (range) {
+      range.textContent =
+        months.length === 1 ? label(months[0].ym) : `${label(months[0].ym)} – ${label(months[months.length - 1].ym)}`;
+    }
   }
 
   #renderNetChart(monthly) {
@@ -514,6 +576,31 @@ export function visibleMonths(monthly, chartWidth, viewportWidth, currentMonth) 
     ym: row.ym,
     fee: +row.paid
   }));
+}
+
+/**
+ * Monthly expense totals for the "Expenses by Month" tile, sharing the same
+ * future-month cutoff, twelve-month cap and narrow-screen column fitting as
+ * `visibleMonths`. The API returns `netMonthly` newest first.
+ *
+ * Only months that actually carry a spend are plotted: an expense chart full
+ * of zero-height columns would read as a broken earnings chart.
+ *
+ * @param {{ ym: string, expense?: number|string }[]} netMonthly rows from `GET /api/dashboard`
+ * @param {number} chartWidth usable pixels inside the chart card (0 when hidden)
+ * @param {number} viewportWidth `window.innerWidth` at render time
+ * @param {string} [currentMonth] `YYYY-MM` cutoff so future months are omitted
+ * @returns {{ ym: string, amount: number }[]} ascending, most recent last
+ */
+export function expenseMonths(netMonthly, chartWidth, viewportWidth, currentMonth) {
+  const months = sliceVisibleMonths(
+    (netMonthly || []).filter((row) => +row.expense > 0),
+    chartWidth,
+    viewportWidth,
+    currentMonth,
+    (row) => ({ ym: row.ym, amount: +row.expense || 0 })
+  );
+  return months.filter((month) => month.amount > 0);
 }
 
 /**

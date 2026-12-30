@@ -2330,5 +2330,119 @@ test('a password card and a password form sit on the profile and sign-in pages',
   assert.match(login, /id="login-password"[^>]*type="password"/);
   assert.match(login, /id="password-submit"[^>]*type="submit"/);
   assert.match(login, /id="google-button"/);
-  assert.match(login, /login\.js\?v=5/);
+  assert.match(login, /login\.js\?v=6/);
+});
+
+test('expenseMonths plots only the months that carry spending, newest last', async () => {
+  const { expenseMonths } = await load('ui/dashboard-view.js');
+  const rows = [
+    { ym: '2027-01', income: 0, expense: 500 }, // future month → excluded
+    { ym: '2026-12', income: 9000, expense: 0 }, // income only → no expense column
+    { ym: '2026-11', income: 0, expense: 1200 },
+    { ym: '2026-10', income: 100, expense: 300 }
+  ];
+  assert.deepEqual(expenseMonths(rows, 0, 1200, '2026-12'), [
+    { ym: '2026-10', amount: 300 },
+    { ym: '2026-11', amount: 1200 }
+  ]);
+  assert.deepEqual(expenseMonths([], 0, 1200, '2026-12'), []);
+  assert.deepEqual(expenseMonths(null, 0, 1200), []);
+  assert.deepEqual(
+    expenseMonths([{ ym: '2026-05', expense: '450.50' }], 0, 1200, '2026-12'),
+    [{ ym: '2026-05', amount: 450.5 }],
+    'string amounts from the API become numbers'
+  );
+});
+
+test('the dashboard adds an Expenses by Month chart next to the income charts', async () => {
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..', '..', 'public');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'css', 'app.css'), 'utf8');
+
+  assert.match(html, /<h3>Expenses by Month<\/h3>/);
+  assert.match(html, /id="chart-expense"/);
+  assert.match(html, /id="chart-expense-range"/);
+  assert.match(css, /\.bar\.expense \{/);
+});
+
+test('the expense modal is laid out like the entry modal and hides Delete while adding', async () => {
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..', '..', 'public');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'css', 'app.css'), 'utf8');
+
+  // the same 18px insets as #shoot-form, so the fields line up
+  assert.match(css, /#shoot-form, #expense-form \{ padding: 14px 18px 8px; \}/);
+  // `hidden` must beat `.btn { display: inline-flex }`, or Delete shows while adding
+  assert.match(css, /\[hidden\] \{ display: none !important; \}/);
+  assert.match(html, /id="btn-delete-expense" hidden/);
+  // the expense form uses the same field vocabulary as the entry form
+  const form = html.slice(html.indexOf('id="expense-form"'), html.indexOf('id="expense-modal-title"') + 2000);
+  assert.match(form, /class="field span-2"/);
+  assert.match(form, /class="field"/);
+});
+
+test('the app is branded Financial Tracker wherever a member sees its name', async () => {
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..', '..', 'public');
+  for (const file of ['index.html', 'login.html']) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.match(source, /Financial Tracker/, file);
+    assert.doesNotMatch(source, /Income Tracker/, file);
+  }
+  const tour = fs.readFileSync(path.join(root, 'js', 'app', 'ui', 'tour.js'), 'utf8');
+  assert.match(tour, /Welcome to Financial Tracker/);
+});
+
+test('the dashboard paints monthly expenses as red bars with a tap breakdown', async () => {
+  const { DashboardView } = await load('ui/dashboard-view.js');
+  const elements = new Map();
+  const element = () => ({ innerHTML: '', textContent: '', hidden: false, closest: () => ({ classList: { toggle() {} } }), querySelectorAll: () => [] });
+  const get = (selector) => {
+    if (!elements.has(selector)) elements.set(selector, element());
+    return elements.get(selector);
+  };
+
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { querySelector: get, querySelectorAll: () => [] }
+  });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { innerWidth: 1200 } });
+
+  try {
+    const notices = [];
+    const view = new DashboardView({
+      api: {},
+      actions: { notify: (message) => notices.push(message), openShoot() {} },
+      now: () => new Date(2026, 11, 20, 12, 0, 0)
+    });
+    view.render({
+      kpi: {},
+      monthly: [],
+      netMonthly: [
+        { ym: '2026-12', income: 9000, expense: 4000, net: 5000 },
+        { ym: '2026-11', income: 0, expense: 1200, net: -1200 }
+      ],
+      byStatus: [],
+      byCoordinator: [],
+      byType: [],
+      attention: [],
+      upcoming: []
+    });
+
+    const html = get('#chart-expense').innerHTML;
+    assert.match(html, /class="bar expense"/);
+    assert.match(html, /data-lbl="Nov 26"/);
+    assert.match(html, /data-val="1200"/);
+    assert.match(html, /Dec 26 — ₹4,000 in expenses/, 'the tooltip spells the spend out');
+    assert.equal(get('#chart-expense-range').textContent, 'Nov 26 – Dec 26');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
 });

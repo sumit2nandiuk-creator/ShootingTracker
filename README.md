@@ -1,7 +1,11 @@
-# 📷 ShootingTracker
+# 💰 Financial Tracker
 
-A self-hosted, **mobile-first** tool to **track every shoot**, with a **filterable earnings dashboard**
-and a **calendar linked to each shoot** — all backed by **PostgreSQL** (your Aiven `defaultdb`).
+A self-hosted, **mobile-first** tool to **track every shoot** and **every expense**, with a
+**filterable income, expense and net-cashflow dashboard** and a **calendar linked to each shoot** —
+all backed by **PostgreSQL** (your Aiven `defaultdb`).
+
+> The repository, package and database keep their original `ShootingTracker` names; the app itself is
+> branded **Financial Tracker** in the UI, PDF footers and calendar feeds.
 
 Built with a small **Node.js + Express + `pg`** API and a dependency-free frontend (ES modules, no build
 step), so it runs anywhere Node runs. A **violet material theme** in **light and dark** (one tap in the

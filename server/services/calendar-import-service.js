@@ -21,7 +21,7 @@ const MAX_OVERRIDE_NOTES = 4000;
 /**
  * Pulls events from a user's external iCloud / Google `.ics` (or `webcal://`)
  * calendar link, uploaded `.ics` file, or pasted WhatsApp schedule text into
- * Income Tracker with preview, inline editing, & duplicate protection.
+ * Financial Tracker with preview, inline editing, & duplicate protection.
  *
  * Strictly one-way import for calendar-owned fields unless the user explicitly
  * edits fee, status, or coordinator inside the preview popup before importing.
