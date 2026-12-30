@@ -138,6 +138,10 @@
 }
 
 * { box-sizing: border-box; }
+/* The `hidden` attribute is the single source of truth for visibility, but a
+   component rule like `.btn { display: inline-flex }` outranks the browser's
+   built-in `[hidden]` style — so state it here, once, for everything. */
+[hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; }
 /* stop mobile browsers from inflating (i.e. visually zooming) the text on rotate */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: contain; }
@@ -358,8 +362,10 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 .bar { width: 45%; max-width: 24px; border-radius: 4px 4px 0 0; transition: height .35s ease; position: relative; }
 .bar.fee { background: linear-gradient(180deg, #a78bfa, var(--accent)); }
 .bar.paid { background: linear-gradient(180deg, #4ade80, #16a34a); }
+.bar.expense { background: linear-gradient(180deg, #fb7185, var(--red)); }
 .bar:hover { filter: brightness(1.08); }
 .bar-col:hover .bar.fee { background: linear-gradient(180deg, #b79dfc, var(--accent-strong)); }
+.bar-col:hover .bar.expense { background: linear-gradient(180deg, #fda4af, #be123c); }
 /* the amount sits above every bar at all times — no hover, no click */
 .bar-val {
   font-size: 9px; line-height: 1; font-weight: 650; color: var(--muted); letter-spacing: -.2px;
@@ -663,7 +669,7 @@ html.overlay-open, body.overlay-open { overflow: hidden; }
 }
 @keyframes confirm-pop { from { transform: scale(.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes confirm-pop-out { from { transform: scale(1); opacity: 1; } to { transform: scale(.97); opacity: 0; } }
-#shoot-form { padding: 14px 18px 8px; }
+#shoot-form, #expense-form { padding: 14px 18px 8px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .field { display: flex; flex-direction: column; gap: 5px; position: relative; }
 .field.span-2 { grid-column: span 2; }

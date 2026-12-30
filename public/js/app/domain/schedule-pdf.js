@@ -521,7 +521,7 @@ export class PageCanvas {
     this.text(label, x + w / 2, top + h * 0.72, { size: 5.8, bold: true, color, align: 'center' });
   }
 
-  /** Minimal crisp vector wallet icon echoing the Income Tracker app mark. */
+  /** Minimal crisp vector wallet icon echoing the Financial Tracker app mark. */
   walletBadge(x, top, size) {
     this.roundedRect(x, top, size, size, size * 0.28, { fill: '#ffffff' });
     const p = size * 0.26;
@@ -710,7 +710,7 @@ function drawKpiRow(canvas, stats, top) {
 }
 
 export function drawContinuationHeader(canvas, range, accountHolder) {
-  const title = accountHolder || 'Income Tracker';
+  const title = accountHolder || 'Financial Tracker';
   canvas.rect(MARGIN_X, 28, 3, 20, { fill: PALETTE.primary });
   canvas.text(truncateText(title, 260, 9.8, true), MARGIN_X + 9, 41, {
     size: 9.8,
@@ -940,7 +940,7 @@ function buildFullSchedulePages(sorted, stats, groups, { range, today, accountHo
   drawTotalsBar(canvas, stats, y + 10);
 
   const totalPages = pages.length;
-  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Income Tracker', i + 1, totalPages));
+  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Financial Tracker', i + 1, totalPages));
   return pages;
 }
 
@@ -1244,7 +1244,7 @@ function buildCleanSchedulePages(sorted, stats, groups, { range, today, accountH
   drawScheduleClosingBar(canvas, stats, today, y + 4);
 
   const totalPages = pages.length;
-  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Income Tracker', i + 1, totalPages));
+  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Financial Tracker', i + 1, totalPages));
   return pages;
 }
 

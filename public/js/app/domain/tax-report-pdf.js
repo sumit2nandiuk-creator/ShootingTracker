@@ -586,7 +586,7 @@ function drawPartBWorksheet(canvas, summary, top) {
   canvas.roundedRect(MARGIN_X, y, CONTENT_W, noteH, 5, { fill: '#fffbeb', stroke: '#fde68a', lineWidth: 0.6 });
   canvas.text('IMPORTANT FILING & RECONCILIATION NOTE', MARGIN_X + 10, y + 12, { size: 6.2, bold: true, color: P.amberText });
   const noteText =
-    '* This statement is generated from Income Tracker records to assist with Form 16 / ITR preparation (ITR-3 or ITR-4). ' +
+    '* This statement is generated from Financial Tracker records to assist with Form 16 / ITR preparation (ITR-3 or ITR-4). ' +
     'Sec. 44ADA applies to eligible specified professions (50% presumptive profit up to Rs. 50L, or Rs. 75L when cash receipts are <= 5%). ' +
     'This app does not store PAN, TAN, TDS deductions, bank interest, or business expenses — always reconcile against Form 26AS, AIS, TIS and bank statements.';
   const noteLines = wrapText(noteText, CONTENT_W - 20, 6.3, false, 4);
@@ -607,7 +607,7 @@ function drawSignOffBlock(canvas, summary, { accountHolder, generatedOn, top }) 
 
   const decl =
     `I hereby verify that the income, billed fees and receipt entries compiled above for ${summary.fyLabel} (${summary.ayLabel}) ` +
-    'reflect the records maintained in Income Tracker to the best of my knowledge. Final taxable income, TDS credits, deductions ' +
+    'reflect the records maintained in Financial Tracker to the best of my knowledge. Final taxable income, TDS credits, deductions ' +
     'and statutory filings should be confirmed against Form 26AS, AIS, TIS and bank statements before submission.';
   const lines = wrapText(decl, CONTENT_W - 20, 6.7, false, 3);
   let ly = top + 28;
@@ -985,6 +985,6 @@ export function buildTaxReportPdf(shoots, { range, today, accountHolder = '', ac
   drawSignOffBlock(canvas, summary, { accountHolder, generatedOn: today, top: y });
 
   const totalPages = pages.length;
-  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Income Tracker', i + 1, totalPages));
+  pages.forEach((page, i) => drawFooter(page, range, accountHolder, 'Financial Tracker', i + 1, totalPages));
   return assemblePdf(pages.map((page) => page.toStream()));
 }

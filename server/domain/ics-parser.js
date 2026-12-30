@@ -63,11 +63,11 @@ function normalizeCalendarSourceUrl(raw, { selfHosts = [] } = {}) {
     throw new Error('Private IP addresses are not allowed');
   }
 
-  // Guard against pasting Income Tracker's own outbound feed back into itself.
+  // Guard against pasting Financial Tracker's own outbound feed back into itself.
   const lowerPath = parsed.pathname.toLowerCase();
   const normalizedSelfHosts = selfHosts.map((h) => String(h || '').toLowerCase().split(':')[0]).filter(Boolean);
   if (lowerPath.includes('/api/calendar/') && (!normalizedSelfHosts.length || normalizedSelfHosts.includes(host))) {
-    throw new Error('Do not paste your Income Tracker sync link here — paste your iPhone/iCloud or Google Calendar link instead');
+    throw new Error('Do not paste your Financial Tracker sync link here — paste your iPhone/iCloud or Google Calendar link instead');
   }
 
   return parsed.toString();
@@ -252,7 +252,7 @@ function duplicateTitleKey(shootDate, title) {
 /**
  * Parse an RFC 5545 iCalendar (`.ics`) payload into importable shoot events.
  *
- * Skips `STATUS:CANCELLED` events and events exported by Income Tracker itself
+ * Skips `STATUS:CANCELLED` events and events exported by Financial Tracker itself
  * (`UID` ending in `@shootingtracker`). Converts UTC (`Z`) timestamps into
  * `Asia/Kolkata` wall-clock dates/times.
  *

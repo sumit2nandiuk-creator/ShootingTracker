@@ -90,7 +90,7 @@ function classifyCalendarClient(userAgent) {
 
 /**
  * Return true when a shoot originally came from an inbound iCloud / Google
- * `.ics` calendar import rather than being created inside Income Tracker.
+ * `.ics` calendar import rather than being created inside Financial Tracker.
  */
 function isCalendarImportedShoot(shoot) {
   const extra = shoot && shoot.extra;
@@ -116,7 +116,7 @@ function isCalendarImportedShoot(shoot) {
  */
 function buildCalendarFeedIcs(
   rows = [],
-  { calName = 'Income Tracker Schedule', includePrivate = false, excludeImported = false, now = new Date() } = {}
+  { calName = 'Financial Tracker Schedule', includePrivate = false, excludeImported = false, now = new Date() } = {}
 ) {
   const sorted = [...rows]
     .filter((row) => datePart(row && row.shoot_date))
@@ -135,7 +135,7 @@ function buildCalendarFeedIcs(
     'PRODID:-//IncomeTracker//Calendar Feed//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${escapeText(cleanSingleLine(calName) || 'Income Tracker Schedule')}`,
+    `X-WR-CALNAME:${escapeText(cleanSingleLine(calName) || 'Financial Tracker Schedule')}`,
     `X-WR-TIMEZONE:${TIME_ZONE}`,
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
     'X-PUBLISHED-TTL:PT1H',

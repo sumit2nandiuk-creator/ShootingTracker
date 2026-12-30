@@ -121,7 +121,7 @@ class CalendarFeedService {
 
     const shoots = await this.shootRepository.findAllByOwner(feed.owner_id);
     const holder = String(feed.owner_name || feed.owner_email || '').trim();
-    const calName = holder ? `${holder} Schedule` : 'Income Tracker Schedule';
+    const calName = holder ? `${holder} Schedule` : 'Financial Tracker Schedule';
     const ics = buildCalendarFeedIcs(shoots, {
       calName,
       includePrivate: Boolean(feed.include_private),
