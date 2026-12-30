@@ -2446,3 +2446,16 @@ test('the dashboard paints monthly expenses as red bars with a tap breakdown', a
     else delete globalThis.window;
   }
 });
+
+test('the selected bottom-nav icon is marked by colour and its filled glyph only', async () => {
+  const fs = require('node:fs');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+
+  // no tinted disc behind the current destination
+  assert.doesNotMatch(css, /--nav-chip/);
+  assert.doesNotMatch(css, /\.tabbar \.tab::before/);
+  // it still reads as selected: brand colour plus the solid icon
+  assert.match(css, /\.tabbar \.tab\.active \{ color: var\(--accent\); \}/);
+  assert.match(css, /\.tabbar \.tab\.active \.icon-filled \{ display: block; \}/);
+  assert.match(css, /\.tabbar \.tab\.active \.icon-outline \{ display: none; \}/);
+});
