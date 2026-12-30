@@ -11,6 +11,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createTestApp, startServer } = require('../helpers/test-app');
+const { ExpenseService } = require('../../server/services/expense-service');
 const {
   NotFoundError, ValidationError, ConflictError, ForbiddenError, ServiceUnavailableError
 } = require('../../server/core/errors');
@@ -28,7 +29,7 @@ async function withApp(options, run) {
 
 test('every /api route requires a session', async () => {
   await withApp({ user: null }, async (server) => {
-    for (const path of ['/api/health', '/api/meta', '/api/dashboard', '/api/shoots', '/api/export', '/api/users']) {
+    for (const path of ['/api/health', '/api/meta', '/api/dashboard', '/api/shoots', '/api/expenses', '/api/export', '/api/users']) {
       const response = await server.request(path);
       assert.equal(response.status, 401, path);
       assert.deepEqual(response.body, { error: 'Sign-in required' });
@@ -456,5 +457,70 @@ test('security headers are present on every response', async () => {
 
   await withApp({ user: null, env: { FRAME_OPTIONS: 'none' } }, async (server) => {
     assert.equal((await server.request('/')).headers.get('x-frame-options'), null, 'framing can be allowed on purpose');
+  });
+});
+
+test('expenses CRUD is scoped to the viewed account and validates simple date/details/amount input', async () => {
+  const rows = [];
+  let nextId = 1;
+  const expenseRepository = {
+    findMany: async ({ ownerId }) => rows.filter((r) => r.owner_id === ownerId),
+    findById: async (id) => rows.find((r) => r.id === id) || null,
+    insert: async (values) => {
+      const row = { id: nextId++, ...values };
+      rows.push(row);
+      return row.id;
+    },
+    update: async (id, values) => {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return false;
+      Object.assign(row, values);
+      return true;
+    },
+    deleteById: async (id) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) return false;
+      rows.splice(idx, 1);
+      return true;
+    }
+  };
+
+  await withApp({ services: { expenseService: new ExpenseService({ expenseRepository }) } }, async (server) => {
+    const bad = await server.request('/api/expenses', { method: 'POST', body: { details: '', amount: 0 } });
+    assert.equal(bad.status, 400);
+
+    const created = await server.request('/api/expenses', {
+      method: 'POST',
+      body: { expense_date: '2027-01-05', details: 'Auto fare', amount: 120 }
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.details, 'Auto fare');
+    assert.equal(created.body.owner_id, 1);
+    const id = created.body.id;
+
+    const listed = await server.request('/api/expenses');
+    assert.equal(listed.status, 200);
+    assert.equal(listed.body.length, 1);
+
+    const edited = await server.request(`/api/expenses/${id}`, {
+      method: 'PUT',
+      body: { details: 'Cab fare', amount: 180 }
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.details, 'Cab fare');
+
+    // An owner viewing another account sees neither this row nor can edit it.
+    const otherQuery = '?viewingAs=member@example.com';
+    assert.deepEqual((await server.request(`/api/expenses${otherQuery}`)).body, []);
+    assert.equal((await server.request(`/api/expenses/${id}${otherQuery}`, { method: 'DELETE' })).status, 404);
+    assert.equal((await server.request(`/api/expenses${otherQuery}`, {
+      method: 'POST',
+      body: { details: 'Tea', amount: 30 }
+    })).body.owner_id, 2);
+    assert.equal((await server.request('/api/expenses')).body.length, 1, 'own ledger unchanged');
+
+    const removed = await server.request(`/api/expenses/${id}`, { method: 'DELETE' });
+    assert.equal(removed.status, 200);
+    assert.deepEqual((await server.request('/api/expenses')).body, []);
   });
 });

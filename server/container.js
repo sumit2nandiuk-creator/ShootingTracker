@@ -22,6 +22,7 @@ const { PaymentRepository } = require('./repositories/payment-repository');
 const { MediaRepository } = require('./repositories/media-repository');
 const { CoordinatorRepository } = require('./repositories/coordinator-repository');
 const { AnalyticsRepository } = require('./repositories/analytics-repository');
+const { ExpenseRepository } = require('./repositories/expense-repository');
 const { MetadataRepository } = require('./repositories/metadata-repository');
 const { UserRepository } = require('./repositories/user-repository');
 const { CalendarFeedRepository } = require('./repositories/calendar-feed-repository');
@@ -34,6 +35,7 @@ const { PaymentService } = require('./services/payment-service');
 const { MediaService } = require('./services/media-service');
 const { CoordinatorService } = require('./services/coordinator-service');
 const { DashboardService } = require('./services/dashboard-service');
+const { ExpenseService } = require('./services/expense-service');
 const { MetadataService } = require('./services/metadata-service');
 const { HealthService } = require('./services/health-service');
 const { UserDirectory } = require('./services/user-directory');
@@ -74,6 +76,7 @@ function createContainer({ config, logger, database }) {
     mediaRepository: new MediaRepository({ database: db }),
     coordinatorRepository: new CoordinatorRepository({ database: db }),
     analyticsRepository: new AnalyticsRepository({ database: db }),
+    expenseRepository: new ExpenseRepository({ database: db }),
     metadataRepository: new MetadataRepository({ database: db }),
     userRepository: new UserRepository({ database: db }),
     calendarFeedRepository: new CalendarFeedRepository({ database: db }),
@@ -122,6 +125,7 @@ function createContainer({ config, logger, database }) {
     mediaService: new MediaService(repositories),
     coordinatorService: new CoordinatorService(repositories),
     dashboardService: new DashboardService(repositories),
+    expenseService: new ExpenseService(repositories),
     metadataService: new MetadataService(repositories),
     healthService: new HealthService({ database: db, timeoutMs: config.database.healthCheckTimeoutMs }),
     userDirectory,

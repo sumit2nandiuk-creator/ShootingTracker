@@ -2144,3 +2144,69 @@ test('upcoming dashboard rows without action buttons span the full width without
     else delete globalThis.document;
   }
 });
+
+test('the API facade exposes the simple expense endpoints with viewing scope', async () => {
+  const { ShootingTrackerApi } = await load('data/shooting-tracker-api.js');
+  const calls = [];
+  const record = (method) => (path, body, query) => {
+    calls.push([method, path, body, query]);
+    return Promise.resolve({});
+  };
+  const api = new ShootingTrackerApi({
+    client: { get: record('GET'), post: record('POST'), put: record('PUT'), delete: record('DELETE') }
+  });
+
+  await api.listExpenses('from=2027-01-01');
+  await api.getExpense(4);
+  await api.createExpense({ expense_date: '2027-01-01', details: 'Tea', amount: 40 });
+  await api.updateExpense(4, { amount: 50 });
+  await api.deleteExpense(4);
+  api.setViewingAs('member@example.com');
+  await api.listExpenses();
+
+  assert.deepEqual(calls[0], ['GET', '/api/expenses', 'from=2027-01-01', undefined]);
+  assert.deepEqual(calls[1], ['GET', '/api/expenses/4', undefined, undefined]);
+  assert.deepEqual(calls[2].slice(0, 3), ['POST', '/api/expenses', { expense_date: '2027-01-01', details: 'Tea', amount: 40 }]);
+  assert.deepEqual(calls[3].slice(0, 3), ['PUT', '/api/expenses/4', { amount: 50 }]);
+  assert.deepEqual(calls[4], ['DELETE', '/api/expenses/4', undefined, undefined]);
+  assert.equal(calls[5][2], 'viewingAs=member%40example.com');
+});
+
+test('buildNetChart draws positive and negative net bars with full breakdown data', async () => {
+  const { buildNetChart, netTotals, netDetail } = await load('domain/net-chart.js');
+  assert.match(buildNetChart([]), /No income or expenses yet/);
+
+  const html = buildNetChart([
+    { ym: '2026-12', income: 15000, expense: 2000, net: 13000 },
+    { ym: '2027-01', income: 8000, expense: 12000, net: -4000 }
+  ]);
+  assert.match(html, /class="net-bar-wrap positive"/);
+  assert.match(html, /class="net-bar-wrap negative"/);
+  assert.match(html, /data-ym="2027-01" data-lbl="Jan 27" data-val="-4000" data-income="8000" data-expense="12000"/);
+  assert.match(html, /Dec 26/);
+  assert.match(html, /Net gain/);
+  assert.match(html, /Net loss/);
+  assert.match(html, /Received − Expenses/);
+
+  assert.deepEqual(netTotals([
+    { income: 15000, expense: 2000, net: 13000 },
+    { income: 8000, expense: 12000, net: -4000 }
+  ]), { income: 23000, expense: 14000, net: 9000 });
+  assert.equal(
+    netDetail({ ym: '2027-01', income: 8000, expense: 12000, net: -4000 }),
+    'Jan 27 — Received ₹8,000 · Expenses ₹12,000 · Net −₹4,000'
+  );
+});
+
+test('the app shell offers an Expenses tab, a plus chooser, an expense form and a net chart', async () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /id="view-expenses"/);
+  assert.match(html, /data-view="expenses"/);
+  assert.match(html, /id="choose-entry-modal"/);
+  assert.match(html, /id="btn-choose-income"/);
+  assert.match(html, /id="btn-choose-expense"/);
+  assert.match(html, /id="expense-form"/);
+  assert.match(html, /name="expense_date" type="date" required/);
+  assert.match(html, /id="chart-net"/);
+});

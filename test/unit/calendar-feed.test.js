@@ -275,37 +275,42 @@ test('CalendarFeedService covers enable, privacy toggle, rotation, revocation, a
   assert.ok(ensureCalls >= 6);
 });
 
-test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, calendar_imports, and exclude_imported for auto-migration', async () => {
+test('SchemaInitializer.inspect detects missing calendar_feeds, sync columns, calendar_imports, exclude_imported and expenses for auto-migration', async () => {
   const mk = (row) =>
     new SchemaInitializer({
       database: { query: async () => ({ rows: [row] }) }
     });
+  const base = { has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 1, has_expenses: true };
   assert.deepEqual(
-    await mk({ has_users: false, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    await mk({ ...base, has_users: false }).inspect(),
     { needed: true, reason: 'fresh' }
   );
   assert.deepEqual(
-    await mk({ has_users: true, has_owner: 0, has_feeds: false, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    await mk({ ...base, has_owner: 0 }).inspect(),
     { needed: true, reason: 'pre-per-user' }
   );
   assert.deepEqual(
-    await mk({ has_users: true, has_owner: 1, has_feeds: false, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    await mk({ ...base, has_feeds: false }).inspect(),
     { needed: true, reason: 'missing-calendar-feeds' }
   );
   assert.deepEqual(
-    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 0, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    await mk({ ...base, has_feed_sync: 0 }).inspect(),
     { needed: true, reason: 'missing-calendar-feed-sync' }
   );
   assert.deepEqual(
-    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: false, has_feed_exclude_imported: 0 }).inspect(),
+    await mk({ ...base, has_imports: false }).inspect(),
     { needed: true, reason: 'missing-calendar-imports' }
   );
   assert.deepEqual(
-    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 0 }).inspect(),
+    await mk({ ...base, has_feed_exclude_imported: 0 }).inspect(),
     { needed: true, reason: 'missing-calendar-feed-exclude-imported' }
   );
   assert.deepEqual(
-    await mk({ has_users: true, has_owner: 1, has_feeds: true, has_feed_sync: 1, has_imports: true, has_feed_exclude_imported: 1 }).inspect(),
+    await mk({ ...base, has_expenses: false }).inspect(),
+    { needed: true, reason: 'missing-expenses' }
+  );
+  assert.deepEqual(
+    await mk(base).inspect(),
     { needed: false, reason: 'current' }
   );
 });

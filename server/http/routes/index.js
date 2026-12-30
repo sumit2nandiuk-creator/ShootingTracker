@@ -11,6 +11,7 @@ const { createExportRouter } = require('./export-routes');
 const { createUserRouter } = require('./user-routes');
 const { createCalendarFeedRouter } = require('./calendar-feed-routes');
 const { createCalendarImportRouter } = require('./calendar-import-routes');
+const { createExpenseRouter } = require('./expense-routes');
 
 /**
  * The authenticated half of the API, assembled from one router per resource.
@@ -30,6 +31,7 @@ function createApiRouter(deps) {
   router.use(createUserRouter(deps));
   router.use('/calendar-feed', createCalendarFeedRouter(deps));
   router.use('/calendar-import', createCalendarImportRouter(deps));
+  router.use(createExpenseRouter(deps));
   return router;
 }
 

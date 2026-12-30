@@ -37,6 +37,8 @@ import { ShootForm } from './ui/shoot-form.js';
 import { AccessView } from './ui/access-view.js';
 import { ProfileView } from './ui/profile-view.js';
 import { CalendarImportCard } from './ui/calendar-import-card.js';
+import { ExpensesView } from './ui/expenses-view.js';
+import { EntryChooser } from './ui/entry-chooser.js';
 import { PullToRefresh } from './ui/pull-to-refresh.js';
 import { CustomSelectManager } from './ui/custom-select.js';
 import { SiteTour } from './ui/tour.js';
@@ -84,6 +86,7 @@ class Application {
       // that member's account (the server resolves it); for everyone else
       // they land on their own data as always
       newShoot: (dateKey) => this.shootForm.open(null, dateKey),
+      newExpense: (dateKey) => this.expenses.openCreate(dateKey),
       editShoot: (shoot) => this.shootForm.open(shoot),
       // the entry point does not exist in a member's app, and the modal's own
       // open() re-checks the role — belt and braces
@@ -109,6 +112,8 @@ class Application {
     this.access = new AccessView({ api: this.api, store: this.store, actions, confirm });
     this.profile = new ProfileView({ api: this.api, actions, confirm });
     this.calendarImport = new CalendarImportCard({ api: this.api, actions, confirm });
+    this.expenses = new ExpensesView({ api: this.api, actions, confirm });
+    this.entryChooser = new EntryChooser({ actions });
     this.dbStatus = new DatabaseStatus({ api: this.api, store: this.store });
     this.customSelects = new CustomSelectManager();
     this.pullToRefresh = new PullToRefresh({
@@ -122,6 +127,7 @@ class Application {
       dashboard: () => this.dashboard.load(this.store.get().filters),
       shoots: () => this.shoots.load(this.store.get().filters),
       calendar: () => this.calendar.load(),
+      expenses: () => this.expenses.load(),
       profile: async () => {
         const { user, users, viewingAs } = this.store.get();
         this.profile.render(user, users, viewingAs);
@@ -140,7 +146,7 @@ class Application {
     this.#applyThemeChrome(this.theme.current);
     $('#btn-theme').addEventListener('click', () => this.theme.toggle());
 
-    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.calendarImport, this.pullToRefresh, this.customSelects].forEach(
+    [this.filterBar, this.dashboard, this.calendar, this.shoots, this.drawer, this.shootForm, this.access, this.profile, this.calendarImport, this.expenses, this.entryChooser, this.pullToRefresh, this.customSelects].forEach(
       (component) => component.mount()
     );
 
@@ -155,6 +161,8 @@ class Application {
       this.drawer.close();
       this.access.close();
       this.calendarImport.closePreview();
+      this.expenses.close();
+      this.entryChooser.close();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {

@@ -2036,3 +2036,80 @@ body.tour-open { overflow: hidden; }
   .cs-sheet,
   .cs-backdrop.cs-mode-sheet { animation: none !important; }
 }
+
+/* ============ expenses & net cashflow ============ */
+/* Diverging monthly net bars: gain above the zero line, loss below it. */
+.net-chart { min-height: 200px; }
+.net-bars { display: flex; align-items: flex-end; gap: 3px; height: 205px; padding: 4px 2px 0; overflow-x: auto; }
+.net-col {
+  flex: 1 0 30px; min-width: 30px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  cursor: pointer; outline: none;
+}
+.net-col:focus-visible .net-bar { box-shadow: var(--focus-ring); }
+.net-plot { position: relative; width: 100%; max-width: 34px; height: 172px; }
+.net-zero { position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: var(--line-2); z-index: 1; }
+.net-bar-wrap { position: absolute; left: 3px; right: 3px; height: 50%; display: flex; }
+.net-bar-wrap.positive { bottom: 50%; align-items: flex-end; }
+.net-bar-wrap.negative { top: 50%; align-items: flex-start; }
+.net-bar {
+  position: relative; width: 100%; min-height: 2px;
+  transition: height .35s ease, filter .12s ease;
+}
+.net-bar-wrap.positive .net-bar { background: var(--green); border-radius: 4px 4px 0 0; }
+.net-bar-wrap.negative .net-bar { background: var(--red); border-radius: 0 0 4px 4px; }
+.net-col:hover .net-bar { filter: brightness(1.08); }
+.net-val {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  white-space: nowrap; font-size: 9px; font-weight: 650;
+  color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.net-bar-wrap.positive .net-val { bottom: calc(100% + 3px); }
+.net-bar-wrap.negative .net-val { top: calc(100% + 3px); }
+.net-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.net-legend-positive, .net-legend-negative { background: var(--green); }
+.net-legend-negative { background: var(--red); }
+
+/* Simple expense list grouped by month. */
+.expenses-list { display: flex; flex-direction: column; gap: 18px; }
+.expense-group-head {
+  display: flex; justify-content: space-between;
+  font-size: 12px; font-weight: 700; color: var(--muted);
+  letter-spacing: .3px; padding: 0 2px 8px; border-bottom: 1px solid var(--line);
+}
+.expense-row {
+  display: grid; grid-template-columns: 46px minmax(0, 1fr) auto auto;
+  align-items: center; gap: 10px; padding: 11px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.expense-row:last-child { border-bottom: 0; }
+.expense-date { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.expense-details { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.expense-amount { font-size: 14px; font-weight: 700; color: var(--red); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.expense-actions { display: flex; gap: 2px; }
+.expense-actions .btn { padding: 6px; }
+.expense-actions svg { width: 16px; height: 16px; }
+
+/* The + button's income / expense chooser. */
+.choose-entry-note { margin: 0; padding: 14px 18px 0; }
+.choose-entry-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px 18px 18px; }
+.choose-entry-option {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 20px 12px; border-radius: var(--radius-sm);
+  border: 1.5px solid var(--line-2); background: var(--surface-2);
+  color: var(--text); cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.choose-entry-option:hover { border-color: var(--accent); background: var(--accent-soft); }
+.choose-entry-option:active { transform: scale(.97); }
+.choose-entry-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 4px; }
+.choose-entry-icon svg { width: 22px; height: 22px; }
+.choose-entry-option.income .choose-entry-icon { background: var(--green-soft); color: var(--green); }
+.choose-entry-option.expense .choose-entry-icon { background: var(--red-soft); color: var(--red); }
+.choose-entry-option b { font-size: 15px; }
+.choose-entry-option .small { text-align: center; }
+.form-error { font-size: 12px; color: var(--red); font-weight: 600; }
+.modal-foot-spacer { flex: 1; }
+#expense-modal .modal-foot { gap: 6px; }
+#expenses-summary.kpi-row { grid-template-columns: repeat(2, 1fr); }

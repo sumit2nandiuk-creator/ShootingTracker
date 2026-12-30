@@ -13,7 +13,8 @@ const { ShootRepository } = require('../../server/repositories/shoot-repository'
 const { PaymentService } = require('../../server/services/payment-service');
 const { MediaService } = require('../../server/services/media-service');
 const { CoordinatorService } = require('../../server/services/coordinator-service');
-const { DashboardService, validDateKey } = require('../../server/services/dashboard-service');
+const { DashboardService, validDateKey, buildNetMonthly } = require('../../server/services/dashboard-service');
+const { ExpenseService } = require('../../server/services/expense-service');
 const { MetadataService } = require('../../server/services/metadata-service');
 const { AccessService } = require('../../server/services/access-service');
 const { UserDirectory } = require('../../server/services/user-directory');
@@ -249,7 +250,14 @@ test('the dashboard passes one identical, owner-scoped filter to every aggregate
     seenDays.push(today);
     return value;
   };
+  const seenExpenseCalls = [];
   const service = new DashboardService({
+    expenseRepository: {
+      monthlyTotals: async (options) => {
+        seenExpenseCalls.push(options);
+        return [{ ym: '2026-04', amount: 2000, count: 2 }];
+      }
+    },
     analyticsRepository: {
       kpis: stub({ shoots: 3 }),
       monthlyTotals: async (filter, today) => {
@@ -267,12 +275,14 @@ test('the dashboard passes one identical, owner-scoped filter to every aggregate
   });
 
   const result = await service.summarize({ month: '2026-04', today: '2026-04-02', bogus: 'ignored' }, DataScope.forSelf(5));
-  assert.deepEqual(Object.keys(result), ['kpi', 'monthly', 'byCoordinator', 'byType', 'byStatus', 'upcoming', 'attention']);
+  assert.deepEqual(Object.keys(result), ['kpi', 'monthly', 'byCoordinator', 'byType', 'byStatus', 'upcoming', 'attention', 'netMonthly']);
   assert.equal(seen.length, 7);
   assert.ok(seen.every((filter) => filter === seen[0]), 'the same filter instance is reused');
   assert.deepEqual(seen[0].criteria, { month: '2026-04', owner: '5' });
   assert.deepEqual(seenMonthlyDays, ['2026-04-02']);
   assert.deepEqual(seenDays, [undefined, undefined, undefined, undefined, undefined, '2026-04-02', '2026-04-02']);
+  assert.deepEqual(seenExpenseCalls, [{ ownerId: 5, month: '2026-04', through: '2026-04-02' }]);
+  assert.deepEqual(result.netMonthly, [{ ym: '2026-04', income: 0, expense: 2000, net: -2000 }]);
   assert.equal(validDateKey('2026-09-29'), '2026-09-29');
   assert.equal(validDateKey('2026-02-30'), undefined, 'invalid calendar days are discarded');
 });
@@ -531,4 +541,80 @@ test('export returns only the scoped account shoots with grouped payments and me
 
   const empty = await service.exportShoots(new DataScope({ actorId: 99, targetId: 99 }));
   assert.deepEqual(empty, []);
+});
+
+test('buildNetMonthly combines received income and expenses into a net series', () => {
+  const rows = buildNetMonthly(
+    [
+      { ym: '2026-12', paid: 15000, fee: 40000 },
+      { ym: '2027-01', paid: 8000, fee: 8000 }
+    ],
+    [
+      { ym: '2026-12', amount: 2000 },
+      { ym: '2027-01', amount: 12000 },
+      { ym: '2026-11', amount: 500 }
+    ]
+  );
+  assert.deepEqual(rows, [
+    { ym: '2027-01', income: 8000, expense: 12000, net: -4000 },
+    { ym: '2026-12', income: 15000, expense: 2000, net: 13000 },
+    { ym: '2026-11', income: 0, expense: 500, net: -500 }
+  ]);
+});
+
+test('ExpenseService records simple date/details/amount entries within the caller’s scope', async () => {
+  const rows = [];
+  let nextId = 1;
+  const repository = {
+    findMany: async ({ ownerId, from, to }) =>
+      rows.filter((r) => r.owner_id === ownerId && (!from || r.expense_date >= from) && (!to || r.expense_date <= to)),
+    findById: async (id) => rows.find((r) => r.id === id) || null,
+    insert: async (values) => {
+      const row = { id: nextId++, ...values };
+      rows.push(row);
+      return row.id;
+    },
+    update: async (id, values) => {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return false;
+      Object.assign(row, values);
+      return true;
+    },
+    deleteById: async (id) => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) return false;
+      rows.splice(idx, 1);
+      return true;
+    }
+  };
+  const service = new ExpenseService({ expenseRepository: repository });
+  const scope = DataScope.forSelf(7);
+
+  const created = await service.create({ details: '  Auto rickshaw  ', amount: '250.456' }, scope);
+  assert.equal(created.details, 'Auto rickshaw');
+  assert.equal(created.amount, 250.46);
+  assert.equal(created.owner_id, 7);
+
+  const dated = await service.create({ expense_date: '2027-01-05', details: 'Prints', amount: 1200 }, scope);
+  assert.equal(dated.expense_date, '2027-01-05');
+
+  const edited = await service.update(created.id, { details: 'Taxi', amount: 300 }, scope);
+  assert.equal(edited.details, 'Taxi');
+  assert.equal(edited.amount, 300);
+
+  assert.equal((await service.list({}, scope)).length, 2);
+  assert.equal((await service.list({ from: '2027-01-01' }, scope)).length, 1);
+
+  await assert.rejects(() => service.create({ details: '', amount: 10 }, scope), ValidationError);
+  await assert.rejects(() => service.create({ details: 'Tea', amount: 0 }, scope), ValidationError);
+  await assert.rejects(() => service.create({ details: 'Tea', amount: 10, expense_date: '2027-02-30' }, scope), ValidationError);
+
+  const otherScope = new DataScope({ selfId: 7, targetId: 9 });
+  await assert.rejects(() => service.get(created.id, otherScope), NotFoundError);
+  await assert.rejects(() => service.remove(created.id, otherScope), NotFoundError);
+
+  // An owner viewing a member files new expenses under that member.
+  await service.create({ details: 'Snacks', amount: 80 }, otherScope);
+  assert.equal(rows.at(-1).owner_id, 9);
+  assert.equal((await service.list({}, otherScope)).length, 1);
 });

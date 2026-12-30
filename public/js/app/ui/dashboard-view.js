@@ -2,6 +2,7 @@ import { $, $$, escapeHtml } from '../core/dom.js';
 import { dayKey, formatDateWithDay, formatMoney, formatMoneyShort, MONTH_SHORT } from '../core/format.js';
 import { STATUS_COLORS, STATUS_ORDER, appStatus, statusLabel } from '../domain/shoot-status.js';
 import { isWrapUpTime, outstandingAmount, zonedNow } from '../domain/wrap-up.js';
+import { buildNetChart, netDetail } from '../domain/net-chart.js';
 
 /** KPI tiles, charts and breakdowns. Reads data, writes HTML, emits actions. */
 export class DashboardView {
@@ -30,6 +31,30 @@ export class DashboardView {
       chart.addEventListener('click', (event) => {
         const bar = event.target.closest('.bar[data-val]');
         if (bar) this.actions.notify(`${bar.dataset.lbl}: ${formatMoney(bar.dataset.val)}`);
+      });
+    }
+    const netChart = $('#chart-net');
+    if (netChart) {
+      const activate = (event) => {
+        const column = event.target.closest('.net-col[data-lbl]');
+        if (column) {
+          this.actions.notify(
+            netDetail({
+              ym: column.dataset.ym,
+              income: column.dataset.income,
+              expense: column.dataset.expense,
+              net: column.dataset.val
+            })
+          );
+        }
+      };
+      netChart.addEventListener('click', activate);
+      netChart.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target.closest('.net-col[data-lbl]')) {
+          event.preventDefault();
+          activate(event);
+        }
       });
     }
     const avgChart = $('#chart-monthly-avg');
@@ -75,6 +100,7 @@ export class DashboardView {
     <div class="kpi amber" data-goto='{"paymentStatus":"outstanding"}' role="button" tabindex="0"><div class="kpi-label">Outstanding</div><div class="kpi-value">${formatMoney(kpi.outstanding)}</div><div class="kpi-sub">${kpi.outstandingshoots ?? 0} Entries with a Balance</div></div>`;
 
     this.#renderEarnings(summary.monthly || [], daily);
+    this.#renderNetChart(summary.netMonthly || []);
     this.#renderAveragePayments(summary.monthly || []);
     this.#renderStatusDonut(summary.byStatus || []);
     this.#renderCoordinators(summary.byCoordinator || []);
@@ -155,6 +181,27 @@ export class DashboardView {
       max
     })));
     range.textContent = `${label(months[0].ym)} – ${label(months[months.length - 1].ym)}`;
+  }
+
+  #renderNetChart(monthly) {
+    const wrap = $('#chart-net');
+    const range = $('#chart-net-range');
+    if (!wrap) return;
+    if (!monthly || !monthly.length) {
+      wrap.innerHTML = '<div class="empty">No income or expenses yet</div>';
+      if (range) range.textContent = '';
+      return;
+    }
+    const rows = [...monthly].sort((a, b) => (String(a.ym) < String(b.ym) ? -1 : 1)).slice(-12);
+    const label = (ym) => {
+      const [year, month] = String(ym).split('-').map(Number);
+      return `${MONTH_SHORT[month - 1]} ${String(year).slice(2)}`;
+    };
+    wrap.innerHTML = buildNetChart(rows);
+    if (range) {
+      range.textContent =
+        rows.length === 1 ? label(rows[0].ym) : `${label(rows[0].ym)} – ${label(rows[rows.length - 1].ym)}`;
+    }
   }
 
   #renderAveragePayments(monthly) {

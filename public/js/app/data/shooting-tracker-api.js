@@ -100,6 +100,27 @@ export class ShootingTrackerApi {
     return this.client.delete(`/api/shoots/${id}`, this.withViewing(''));
   }
 
+  /* ---- simple expenses (independent of shoots) ---- */
+  listExpenses(query = '') {
+    return this.client.get('/api/expenses', this.withViewing(query));
+  }
+
+  getExpense(id) {
+    return this.client.get(`/api/expenses/${id}`, this.withViewing(''));
+  }
+
+  createExpense(expense) {
+    return this.client.post('/api/expenses', expense, this.withViewing(''));
+  }
+
+  updateExpense(id, patch) {
+    return this.client.put(`/api/expenses/${id}`, patch, this.withViewing(''));
+  }
+
+  deleteExpense(id) {
+    return this.client.delete(`/api/expenses/${id}`, this.withViewing(''));
+  }
+
   /* ---- ledger ---- */
   addPayment(shootId, payment) {
     return this.client.post(`/api/shoots/${shootId}/payments`, payment, this.withViewing(''));
