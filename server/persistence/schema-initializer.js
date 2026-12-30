@@ -40,13 +40,14 @@ class SchemaInitializer {
   }
 
   /**
-   * @returns {Promise<{ needed: boolean, reason: 'fresh'|'pre-per-user'|'missing-calendar-feeds'|'missing-calendar-feed-sync'|'missing-calendar-imports'|'missing-calendar-feed-exclude-imported'|'current' }>}
+   * @returns {Promise<{ needed: boolean, reason: 'fresh'|'pre-per-user'|'missing-calendar-feeds'|'missing-calendar-feed-sync'|'missing-calendar-imports'|'missing-calendar-feed-exclude-imported'|'missing-expenses'|'current' }>}
    */
   async inspect() {
     const result = await this.database.query(
       `SELECT to_regclass('public.app_users') IS NOT NULL AS has_users,
               to_regclass('public.calendar_feeds') IS NOT NULL AS has_feeds,
               to_regclass('public.calendar_imports') IS NOT NULL AS has_imports,
+              to_regclass('public.expenses') IS NOT NULL AS has_expenses,
               (SELECT count(*)::int FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = 'shoots' AND column_name = 'owner_id') AS has_owner,
               (SELECT count(*)::int FROM information_schema.columns
@@ -54,13 +55,14 @@ class SchemaInitializer {
               (SELECT count(*)::int FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = 'calendar_feeds' AND column_name = 'exclude_imported') AS has_feed_exclude_imported`
     );
-    const { has_users, has_feeds, has_imports, has_owner, has_feed_sync, has_feed_exclude_imported } = result.rows[0];
+    const { has_users, has_feeds, has_imports, has_expenses, has_owner, has_feed_sync, has_feed_exclude_imported } = result.rows[0];
     if (!has_users) return { needed: true, reason: 'fresh' };
     if (!has_owner) return { needed: true, reason: 'pre-per-user' };
     if (!has_feeds) return { needed: true, reason: 'missing-calendar-feeds' };
     if (!has_feed_sync) return { needed: true, reason: 'missing-calendar-feed-sync' };
     if (!has_imports) return { needed: true, reason: 'missing-calendar-imports' };
     if (!has_feed_exclude_imported) return { needed: true, reason: 'missing-calendar-feed-exclude-imported' };
+    if (!has_expenses) return { needed: true, reason: 'missing-expenses' };
     return { needed: false, reason: 'current' };
   }
 
@@ -85,7 +87,9 @@ class SchemaInitializer {
                   ? 'calendar_feeds sync columns were missing — applied schema.sql'
                   : reason === 'missing-calendar-imports'
                     ? 'calendar_imports was missing — applied schema.sql'
-                    : 'calendar_feeds.exclude_imported was missing — applied schema.sql'
+                    : reason === 'missing-calendar-feed-exclude-imported'
+                      ? 'calendar_feeds.exclude_imported was missing — applied schema.sql'
+                      : 'expenses was missing — applied schema.sql'
         );
       })().catch((error) => {
         this.pending = null;

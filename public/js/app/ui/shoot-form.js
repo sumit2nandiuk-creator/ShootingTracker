@@ -35,11 +35,8 @@ export class ShootForm {
   }
 
   mount() {
-    // two entries to the same form: the header button on desktop, the floating
-    // action button on phones
-    $$('#btn-new-shoot, #btn-new-shoot-fab').forEach((button) =>
-      button.addEventListener('click', () => this.open(null))
-    );
+    // The + buttons open the income/expense chooser instead; this form is
+    // opened through `actions.newShoot` once Income is chosen.
     $('#btn-save-shoot').addEventListener('click', () => this.save());
     $$('#shoot-modal [data-close]').forEach((button) => button.addEventListener('click', () => this.close()));
     this.modal.addEventListener('click', (event) => {

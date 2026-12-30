@@ -92,6 +92,20 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS payments_shoot_idx   ON payments (shoot_id);
 CREATE INDEX IF NOT EXISTS payments_paid_on_idx ON payments (paid_on);
 
+-- ---------- expenses (simple outgoings, not tied to a shoot) ----------
+CREATE TABLE IF NOT EXISTS expenses (
+  id           SERIAL PRIMARY KEY,
+  expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  details      TEXT NOT NULL,
+  amount       NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  owner_id     INTEGER REFERENCES app_users(id) ON DELETE SET NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS expenses_date_idx  ON expenses (expense_date);
+CREATE INDEX IF NOT EXISTS expenses_owner_idx ON expenses (owner_id);
+
 -- ---------- media (photos / deliverables per shoot) ----------
 CREATE TABLE IF NOT EXISTS media (
   id         SERIAL PRIMARY KEY,
@@ -175,4 +189,9 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS shoots_set_updated_at ON shoots;
 CREATE TRIGGER shoots_set_updated_at
   BEFORE UPDATE ON shoots
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS expenses_set_updated_at ON expenses;
+CREATE TRIGGER expenses_set_updated_at
+  BEFORE UPDATE ON expenses
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
