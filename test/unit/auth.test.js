@@ -280,7 +280,8 @@ test('the current user combines the session with the live account row', async ()
     email: 'a@example.com',
     name: 'Session Name',
     role: 'owner',
-    tour_completed: true
+    tour_completed: true,
+    hasPassword: false
   });
 });
 
@@ -315,7 +316,8 @@ test('DEV_SIGN_IN_EMAIL signs in without a cookie but still respects the allow-l
     email: 'dev@example.com',
     name: 'Dev',
     role: 'owner',
-    tour_completed: true
+    tour_completed: true,
+    hasPassword: false
   });
 
   assert.equal(await build(null).resolveCurrentUser({ headers: {} }), null, 'unknown accounts are still refused');
@@ -334,4 +336,210 @@ test('production refuses to start with the development bypass enabled', async ()
     ConfigurationError
   );
   assert.doesNotThrow(() => loadConfig({ DEV_SIGN_IN_EMAIL: 'dev@example.com' }));
+});
+
+/* ---------------- password hashing ---------------- */
+
+const { hashPassword, verifyPassword, validatePassword } = require('../../server/domain/password-hash');
+const { AuthThrottle } = require('../../server/domain/auth-throttle');
+
+test('passwords are stored as salted scrypt hashes and verify back', async () => {
+  const hash = await hashPassword('correct horse battery');
+  assert.match(hash, /^scrypt\$16384\$8\$1\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+  assert.equal(await verifyPassword('correct horse battery', hash), true);
+  assert.equal(await verifyPassword('wrong password', hash), false);
+
+  const second = await hashPassword('correct horse battery');
+  assert.notEqual(second, hash, 'each hash uses a fresh salt, so equal passwords differ on disk');
+  assert.equal(await verifyPassword('correct horse battery', second), true);
+});
+
+test('malformed or tampered hashes never verify and never throw', async () => {
+  for (const stored of ['', null, 'plaintext', 'scrypt$1$x$y$zz$zz', 'scrypt$16384$8$1$abcd$12']) {
+    assert.equal(await verifyPassword('anything', stored), false, String(stored));
+  }
+  const hash = await hashPassword('a-real-password');
+  const [scheme, n, r, p, salt, digest] = hash.split('$');
+  const flipped = `${scheme}$${n}$${r}$${p}$${salt}$${digest.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'))}`;
+  assert.equal(await verifyPassword('a-real-password', flipped), false);
+});
+
+test('password rules: at least 8 characters, at most 128, never blank', () => {
+  assert.equal(validatePassword('1234567'), 'Password must be at least 8 characters');
+  assert.equal(validatePassword('12345678'), null);
+  assert.equal(validatePassword('a'.repeat(129)), 'Password must be 128 characters or fewer');
+  assert.equal(validatePassword(''), 'Enter a password');
+  assert.equal(validatePassword(undefined), 'Enter a password');
+  assert.equal(validatePassword('spaces are fine'), null);
+});
+
+test('the failure throttle blocks after the limit and forgets after the window', () => {
+  let now = 1_000_000;
+  const throttle = new AuthThrottle({ maxAttempts: 3, windowMs: 60_000, clock: () => now });
+  for (let i = 0; i < 3; i++) {
+    assert.equal(throttle.check('ip|a@example.com').allowed, true);
+    throttle.recordFailure('ip|a@example.com');
+  }
+  const blocked = throttle.check('ip|a@example.com');
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds > 0);
+  assert.equal(throttle.check('other-ip|a@example.com').allowed, true, 'other clients are unaffected');
+
+  now += 60_001;
+  assert.equal(throttle.check('ip|a@example.com').allowed, true, 'the window expires');
+
+  throttle.recordFailure('ip|a@example.com');
+  throttle.reset('ip|a@example.com');
+  assert.equal(throttle.check('ip|a@example.com').allowed, true);
+});
+
+/* ---------------- password sign-in ---------------- */
+
+const { BAD_PASSWORD } = require('../../server/services/authentication-service');
+
+async function passwordService({ account, throttle, clock } = {}) {
+  const updates = [];
+  const known =
+    account === undefined
+      ? {
+          id: 5,
+          email: 'p@example.com',
+          name: 'P',
+          role: 'member',
+          is_active: true,
+          tour_completed: true,
+          password_hash: await hashPassword('secret-password')
+        }
+      : account;
+  const service = new AuthenticationService({
+    identityVerifier: { verify: async () => ({}) },
+    userDirectory: { lookup: async () => known, invalidate: () => invalidated++ },
+    accessService: {},
+    sessionService: sessionService(),
+    userRepository: {
+      findCredentialsByEmail: async (email) =>
+        known && String(known.email).toLowerCase() === String(email).toLowerCase() ? known : null,
+      setPasswordHash: async (email, hash) => {
+        updates.push({ email, hash });
+        if (known) known.password_hash = hash;
+        return true;
+      }
+    },
+    authThrottle: throttle,
+    googleClientId: CLIENT_ID
+  });
+  let invalidated = 0;
+  return { service, updates, invalidations: () => invalidated, account: known };
+}
+
+test('a correct password issues a session for an active account', async () => {
+  const { service } = await passwordService();
+  const { user, token } = await service.signInWithPassword('P@Example.com ', 'secret-password', { ip: '1.2.3.4' });
+  assert.equal(user.email, 'p@example.com');
+  assert.equal(user.hasPassword, true);
+  assert.deepEqual(service.sessionService.read(token), { email: 'p@example.com', name: 'P' });
+});
+
+test('a wrong password, an unknown email and a Google-only account all answer the same generic error', async () => {
+  const { service } = await passwordService();
+  const wrong = await service.signInWithPassword('p@example.com', 'nope-nope', { ip: 'ip-1' }).catch((e) => e);
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.message, BAD_PASSWORD);
+
+  const unknown = await service.signInWithPassword('nobody@example.com', 'secret-password', { ip: 'ip-2' }).catch((e) => e);
+  assert.equal(unknown.status, 401);
+  assert.equal(unknown.message, BAD_PASSWORD);
+
+  const googleOnly = await passwordService({ account: { ...(await passwordService()).account, password_hash: null } });
+  const error = await googleOnly.service
+    .signInWithPassword('p@example.com', 'secret-password', { ip: 'ip-3' })
+    .catch((e) => e);
+  assert.equal(error.status, 401);
+  assert.equal(error.message, BAD_PASSWORD, 'a Google-only account cannot be entered by password');
+});
+
+test('a deactivated account is refused by password sign-in too', async () => {
+  const { service, account } = await passwordService();
+  account.is_active = false;
+  await assert.rejects(service.signInWithPassword('p@example.com', 'secret-password'), (error) => {
+    assert.ok(error instanceof ForbiddenError);
+    assert.match(error.message, /deactivated/);
+    return true;
+  });
+});
+
+test('repeated failures are throttled per client, and a success clears the count', async () => {
+  let now = 0;
+  const throttle = new AuthThrottle({ maxAttempts: 2, windowMs: 60_000, clock: () => now });
+  const { service } = await passwordService({ throttle });
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(service.signInWithPassword('p@example.com', 'bad-password', { ip: '1.1.1.1' }), UnauthorizedError);
+  }
+  await assert.rejects(service.signInWithPassword('p@example.com', 'secret-password', { ip: '1.1.1.1' }), (error) => {
+    assert.equal(error.status, 429);
+    return true;
+  });
+  assert.equal(
+    await service.signInWithPassword('p@example.com', 'secret-password', { ip: '2.2.2.2' }).then(() => 'ok'),
+    'ok',
+    'another client is not blocked by this one'
+  );
+});
+
+test('setting a first password needs no current one; changing one does', async () => {
+  const { service, updates, invalidations, account } = await passwordService();
+  account.password_hash = null;
+
+  await assert.rejects(service.setPassword({ email: 'p@example.com' }, { newPassword: 'short' }), (error) => {
+    assert.equal(error.status, 400);
+    assert.match(error.message, /at least 8 characters/);
+    return true;
+  });
+
+  const first = await service.setPassword({ email: 'p@example.com' }, { newPassword: 'brand-new-pass' });
+  assert.deepEqual(first, { ok: true, hasPassword: true });
+  assert.equal(updates.length, 1);
+  assert.equal(invalidations(), 1, 'the cached allow-list row is refreshed');
+  assert.equal(await verifyPassword('brand-new-pass', updates[0].hash), true);
+
+  await assert.rejects(
+    service.setPassword({ email: 'p@example.com' }, { currentPassword: 'wrong', newPassword: 'another-pass' }),
+    (error) => {
+      assert.equal(error.status, 401);
+      assert.match(error.message, /Current password/);
+      return true;
+    }
+  );
+  await assert.rejects(service.setPassword({ email: 'p@example.com' }, { newPassword: 'another-pass' }), UnauthorizedError);
+
+  await service.setPassword({ email: 'p@example.com' }, { currentPassword: 'brand-new-pass', newPassword: 'another-pass' });
+  assert.equal(await verifyPassword('another-pass', updates[1].hash), true);
+});
+
+test('a password can only be set for an active account that owns the session', async () => {
+  const { service, account } = await passwordService();
+  account.is_active = false;
+  await assert.rejects(service.setPassword({ email: 'p@example.com' }, { newPassword: 'brand-new-pass' }), ForbiddenError);
+  account.is_active = true;
+  await assert.rejects(service.setPassword({ email: 'someone-else@example.com' }, { newPassword: 'brand-new-pass' }), ForbiddenError);
+});
+
+test('the current user reports whether a password is set', async () => {
+  const { service, account } = await passwordService();
+  account.has_password = true;
+  const sessions = service.sessionService;
+  const user = await service.resolveCurrentUser({
+    headers: { cookie: `shootingtracker_session=${sessions.issue({ email: 'p@example.com', name: 'P' })}` }
+  });
+  assert.equal(user.hasPassword, true);
+  account.has_password = false;
+  const again = await service.resolveCurrentUser({
+    headers: { cookie: `shootingtracker_session=${sessions.issue({ email: 'p@example.com', name: 'P' })}` }
+  });
+  assert.equal(again.hasPassword, false);
+});
+
+test('the sign-in page is told password sign-in is available', () => {
+  const { service } = { service: new AuthenticationService({ identityVerifier: {}, userDirectory: {}, accessService: {}, sessionService: sessionService() }) };
+  assert.deepEqual(service.describeClientConfig(), { clientId: null, passwordEnabled: true });
 });

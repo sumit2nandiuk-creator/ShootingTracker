@@ -39,6 +39,26 @@ function createAuthRouter({ authenticationService, accessService, sessionService
   );
 
   router.post(
+    '/password',
+    asyncHandler(async (req, res) => {
+      const body = req.body || {};
+      const { user, token } = await authenticationService.signInWithPassword(body.email, body.password, {
+        ip: req.ip
+      });
+      res.cookie(sessionService.cookieName, token, sessionService.cookieOptions(req));
+      res.json({ user });
+    })
+  );
+
+  router.put(
+    '/password',
+    requireUser,
+    asyncHandler(async (req, res) => {
+      res.json(await authenticationService.setPassword(req.user, req.body || {}));
+    })
+  );
+
+  router.post(
     '/consent',
     asyncHandler(async (req, res) => {
       const body = req.body || {};

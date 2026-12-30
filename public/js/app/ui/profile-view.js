@@ -19,6 +19,8 @@ export class ProfileView {
     this.feed = null;
     this.feedBusy = false;
     this.feedLoadSeq = 0;
+    this.hasPassword = false;
+    this.passwordBusy = false;
   }
 
   mount() {
@@ -33,6 +35,97 @@ export class ProfileView {
     $('#cal-feed-exclude-imported-on')?.addEventListener('change', (event) => this.toggleExcludeImported(event.target.checked));
     $('#btn-cal-feed-reset')?.addEventListener('click', () => this.resetCalendarFeed());
     $('#btn-cal-feed-revoke')?.addEventListener('click', () => this.revokeCalendarFeed());
+    $('#password-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.savePassword();
+    });
+  }
+
+  /**
+   * Paint the password card: label the button "Set" vs "Change" and only ask
+   * for the current password when one already exists.
+   *
+   * @param {{ hasPassword?: boolean }} user
+   * @param {{ reset?: boolean }} [options] clear any half-typed password
+   */
+  renderPassword(user, { reset = false } = {}) {
+    const hasPassword = Boolean(user && user.hasPassword);
+    const modeChanged = hasPassword !== this.hasPassword;
+    this.hasPassword = hasPassword;
+    const pill = $('#password-status');
+    if (pill) {
+      pill.textContent = hasPassword ? 'On' : 'Off';
+      pill.classList.toggle('live', hasPassword);
+    }
+    const current = $('#password-current-field');
+    if (current) current.hidden = !hasPassword;
+    const label = $('#btn-password-save-label');
+    if (label) label.textContent = hasPassword ? 'Change Password' : 'Set Password';
+    const desc = $('#password-desc');
+    if (desc) {
+      desc.textContent = hasPassword
+        ? 'You can sign in with Google or with your email and password. Enter your current password to change it.'
+        : 'Set a password to sign in with your email and password instead of Google.';
+    }
+    // A re-render (switching tabs, refreshing the access list) must not wipe a
+    // password being typed; only a mode change or an explicit reset clears it.
+    if (!modeChanged && !reset) return;
+    for (const id of ['password-current', 'password-new', 'password-confirm']) {
+      const input = $(`#${id}`);
+      if (input) input.value = '';
+    }
+  }
+
+  /**
+   * Save a password from the profile form.
+   *
+   * Validation happens here first (matching the server's rule) so a mistyped
+   * confirmation never costs a round trip.
+   */
+  async savePassword() {
+    if (this.passwordBusy) return;
+    const newPassword = $('#password-new')?.value || '';
+    const confirmation = $('#password-confirm')?.value || '';
+    const currentPassword = this.hasPassword ? $('#password-current')?.value || '' : '';
+
+    if (newPassword.length < 8) {
+      this.#notifyError('Password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmation) {
+      this.#notifyError('The two passwords do not match.');
+      return;
+    }
+    if (this.hasPassword && !currentPassword) {
+      this.#notifyError('Enter your current password to change it.');
+      return;
+    }
+
+    const changing = this.hasPassword;
+    this.#setPasswordBusy(true);
+    try {
+      await this.api.setPassword({ currentPassword: currentPassword || undefined, newPassword });
+      this.renderPassword({ hasPassword: true }, { reset: true });
+      this.#notify(
+        changing
+          ? 'Password changed.'
+          : 'Password set — you can now sign in with your email and password.'
+      );
+    } catch (error) {
+      this.#notifyError(`Could not save password: ${error.message}`);
+    } finally {
+      this.#setPasswordBusy(false);
+    }
+  }
+
+  #setPasswordBusy(busy) {
+    this.passwordBusy = busy;
+    const button = $('#btn-password-save');
+    if (button) button.disabled = busy;
+    for (const id of ['password-current', 'password-new', 'password-confirm']) {
+      const input = $(`#${id}`);
+      if (input) input.disabled = busy;
+    }
   }
 
   /** The avatar carries the first letter of the account name (or its email). */
@@ -117,6 +210,7 @@ export class ProfileView {
     const isOwner = user && user.role === 'owner';
     $('#profile-role').textContent = isOwner ? 'Owner' : 'Member';
     $('#profile-role').classList.toggle('owner', Boolean(isOwner));
+    this.renderPassword(user);
     // the viewing switch is an owner's tool; members see their own data only
     $('#viewing-card').hidden = !isOwner;
 

@@ -23,10 +23,12 @@ CREATE INDEX IF NOT EXISTS coordinators_name_idx
   ON coordinators (lower(name));
 
 -- ---------- app users (who may sign in) ----------
--- Sign-in is Google-only. Any Google account may sign in: an account that is
--- already in this table signs straight in, and a new one gets a row created
--- (as a member) after it accepts the consent form. Access is managed in the
--- database (or from the app's "People with access" screen) instead of in code.
+-- Sign-in is Google or email + password. Any Google account may sign in: an
+-- account already in this table signs straight in, and a new one gets a row
+-- created (as a member) after it accepts the consent form. A password is set
+-- from the app's Profile page and stored only as a salted scrypt hash. Access
+-- is managed in the database (or from the app's "People with access" screen)
+-- instead of in code.
 CREATE TABLE IF NOT EXISTS app_users (
   id          SERIAL PRIMARY KEY,
   email       TEXT NOT NULL,
@@ -34,6 +36,8 @@ CREATE TABLE IF NOT EXISTS app_users (
   role        TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner','member')),
   is_active   BOOLEAN NOT NULL DEFAULT TRUE,
   tour_completed BOOLEAN NOT NULL DEFAULT FALSE,  -- the first-login tour was seen
+  password_hash TEXT,                             -- scrypt$…, NULL until the account sets one
+  password_updated_at TIMESTAMPTZ,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -146,7 +150,9 @@ CREATE TABLE IF NOT EXISTS calendar_imports (
 -- Everything above is skipped on a database that already has the tables;
 -- these idempotent statements bring an older database up to the same shape.
 ALTER TABLE app_users
-  ADD COLUMN IF NOT EXISTS tour_completed BOOLEAN NOT NULL DEFAULT FALSE;
+  ADD COLUMN IF NOT EXISTS tour_completed BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS password_hash TEXT,
+  ADD COLUMN IF NOT EXISTS password_updated_at TIMESTAMPTZ;
 
 ALTER TABLE calendar_feeds
   ADD COLUMN IF NOT EXISTS last_polled_at TIMESTAMPTZ,

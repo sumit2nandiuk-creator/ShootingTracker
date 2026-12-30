@@ -2210,3 +2210,125 @@ test('the app shell offers an Expenses tab, a plus chooser, an expense form and 
   assert.match(html, /name="expense_date" type="date" required/);
   assert.match(html, /id="chart-net"/);
 });
+
+test('the API facade sets a password through the auth endpoint without viewing scope', async () => {
+  const { ShootingTrackerApi } = await load('data/shooting-tracker-api.js');
+  const calls = [];
+  const api = new ShootingTrackerApi({
+    client: {
+      get: (path, query) => calls.push(['GET', path, query]),
+      put: (path, body, query) => calls.push(['PUT', path, body, query]),
+      post: (path, body, query) => calls.push(['POST', path, body, query])
+    }
+  });
+  api.setViewingAs('other@example.com');
+  await api.setPassword({ currentPassword: 'old-password', newPassword: 'brand-new-pass' });
+  // a password always belongs to the signed-in account, so an owner's
+  // "viewing as" choice is deliberately not sent along
+  assert.deepEqual(calls, [
+    ['PUT', '/api/auth/password', { currentPassword: 'old-password', newPassword: 'brand-new-pass' }, undefined]
+  ]);
+});
+
+test('the password card asks for a current password only once one exists, and saves through the API', async () => {
+  const { ProfileView } = await load('ui/profile-view.js');
+  const element = (overrides = {}) => ({
+    value: '',
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute() {},
+    removeAttribute() {},
+    ...overrides
+  });
+  const elements = new Map();
+  for (const selector of [
+    '#password-status',
+    '#password-current-field',
+    '#password-current',
+    '#password-new',
+    '#password-confirm',
+    '#btn-password-save',
+    '#btn-password-save-label',
+    '#password-desc'
+  ]) {
+    elements.set(selector, element());
+  }
+  globalThis.document = { querySelector: (selector) => elements.get(selector) || null };
+  try {
+    const calls = [];
+    const notices = [];
+    const view = new ProfileView({
+      api: {
+        setPassword: async (body) => {
+          calls.push(body);
+          return { ok: true, hasPassword: true };
+        }
+      },
+      actions: {
+        notify: (message) => notices.push(['ok', message]),
+        notifyError: (message) => notices.push(['error', message])
+      },
+      confirm: async () => true
+    });
+
+    view.renderPassword({ hasPassword: false });
+    assert.equal(elements.get('#password-status').textContent, 'Off');
+    assert.equal(elements.get('#password-current-field').hidden, true, 'a first password needs no current one');
+    assert.equal(elements.get('#btn-password-save-label').textContent, 'Set Password');
+
+    elements.get('#password-new').value = 'short';
+    await view.savePassword();
+    assert.equal(calls.length, 0, 'too-short passwords never reach the server');
+    assert.match(notices.pop()[1], /at least 8 characters/);
+
+    elements.get('#password-new').value = 'brand-new-pass';
+    elements.get('#password-confirm').value = 'different-pass';
+    await view.savePassword();
+    assert.equal(calls.length, 0, 'a mistyped confirmation never reaches the server');
+    assert.match(notices.pop()[1], /do not match/);
+
+    elements.get('#password-confirm').value = 'brand-new-pass';
+    await view.savePassword();
+    assert.deepEqual(calls, [{ currentPassword: undefined, newPassword: 'brand-new-pass' }]);
+    assert.equal(notices.pop()[1], 'Password set — you can now sign in with your email and password.');
+    assert.equal(elements.get('#password-status').textContent, 'On', 'the card flips to “On” after saving');
+    assert.equal(elements.get('#password-current-field').hidden, false, 'changing a password now asks for the old one');
+    assert.equal(elements.get('#btn-password-save-label').textContent, 'Change Password');
+
+    elements.get('#password-new').value = 'another-pass';
+    elements.get('#password-confirm').value = 'another-pass';
+    await view.savePassword();
+    assert.equal(calls.length, 1, 'a change without the current password is refused locally');
+    assert.match(notices.pop()[1], /current password/i);
+
+    elements.get('#password-current').value = 'brand-new-pass';
+    await view.savePassword();
+    assert.deepEqual(calls[1], { currentPassword: 'brand-new-pass', newPassword: 'another-pass' });
+    assert.equal(notices.pop()[1], 'Password changed.');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('a password card and a password form sit on the profile and sign-in pages', () => {
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..', '..', 'public');
+  const profile = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const login = fs.readFileSync(path.join(root, 'login.html'), 'utf8');
+
+  assert.match(profile, /id="password-card"/);
+  assert.match(profile, /id="password-form"/);
+  assert.match(profile, /id="password-current"/);
+  assert.match(profile, /id="password-new"/);
+  assert.match(profile, /id="password-confirm"/);
+  assert.match(profile, /id="btn-password-save"/);
+
+  assert.match(login, /id="password-form"/);
+  assert.match(login, /id="login-email"[^>]*type="email"/);
+  assert.match(login, /id="login-password"[^>]*type="password"/);
+  assert.match(login, /id="password-submit"[^>]*type="submit"/);
+  assert.match(login, /id="google-button"/);
+  assert.match(login, /login\.js\?v=5/);
+});

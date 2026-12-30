@@ -2113,3 +2113,20 @@ body.tour-open { overflow: hidden; }
 .modal-foot-spacer { flex: 1; }
 #expense-modal .modal-foot { gap: 6px; }
 #expenses-summary.kpi-row { grid-template-columns: repeat(2, 1fr); }
+
+/* ---------- password sign-in (profile card) ---------- */
+.password-desc { margin: 0 0 14px; }
+.password-form { display: grid; gap: 12px; }
+.password-field .viewing-label { margin-bottom: 6px; }
+.password-input {
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+}
+.password-input:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--accent); }
+.password-hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
