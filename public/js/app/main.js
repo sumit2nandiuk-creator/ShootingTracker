@@ -25,6 +25,7 @@ import {
 } from './domain/schedule-pdf.js';
 import { buildTaxReportPdf } from './domain/tax-report-pdf.js';
 import { dayKey } from './core/format.js';
+import { lockZoom } from './core/zoom-lock.js';
 import { Toaster } from './ui/toaster.js';
 import { ConfirmDialog } from './ui/confirm-dialog.js';
 import { DatabaseStatus } from './ui/database-status.js';
@@ -164,6 +165,8 @@ class Application {
     $('#btn-export').addEventListener('click', () => this.exportCsv());
     $('#btn-export-ics').addEventListener('click', () => this.exportIcs());
     this.#mountPdfControls();
+    // one scale only — see core/zoom-lock.js for why the meta tag is not enough
+    this.unlockZoom = lockZoom();
     $('#viewing-banner-back')?.addEventListener('click', () => this.#applyViewing(null));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || this.customSelects.isOpen() || !$('#confirm-modal').classList.contains('hidden')) return;

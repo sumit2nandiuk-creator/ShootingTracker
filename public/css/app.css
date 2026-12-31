@@ -1,4 +1,14 @@
 /* ============ ShootingTracker — violet material theme (light + dark) ============ */
+
+/* No pinch or double-tap zoom: the sheet, the tables and the tab bar are all
+   sized for the device width, so a zoom only ever breaks the layout. */
+html {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body { touch-action: pan-x pan-y; }
+
 :root {
   /* ---- palette ----------------------------------------------------------
      Violet on a light lavender canvas. Solid material surfaces: colour and
