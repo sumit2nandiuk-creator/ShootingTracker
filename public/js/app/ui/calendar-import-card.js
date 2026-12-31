@@ -403,6 +403,13 @@ export class CalendarImportCard {
     const todayYmd = CalendarImportCard.todayYmd();
     const pastCount = actionable.filter((e) => CalendarImportCard.isPastEvent(e, todayYmd)).length;
 
+    // A message that only carried expenses has no entries to select or import:
+    // hide those controls so the rows get the whole screen.
+    const selectBar = $('.cal-import-select-bar');
+    if (selectBar) selectBar.hidden = actionable.length === 0;
+    const applyBtn = $('#btn-cal-import-apply');
+    if (applyBtn) applyBtn.hidden = actionable.length === 0;
+
     const summaryEl = $('#cal-import-summary');
     if (summaryEl) {
       const notes = [];
@@ -705,14 +712,16 @@ export class CalendarImportCard {
       <input type="checkbox" class="cal-exp-check" data-exp-uid="${escapeHtml(expense.uid)}" checked
              aria-label="Include expense ${escapeHtml(expense.details)}" />
       <div class="cal-exp-body">
-        <input class="cal-exp-details" type="text" data-exp-field="details" value="${escapeHtml(expense.details)}"
-               placeholder="What was it for?" aria-label="Expense details" />
-        <div class="cal-exp-meta">
-          <input class="cal-exp-date" type="date" data-exp-field="expense_date" value="${escapeHtml(expense.expense_date)}" aria-label="Expense date" />
+        <div class="cal-exp-line">
+          <input class="cal-exp-details" type="text" data-exp-field="details" value="${escapeHtml(expense.details)}"
+                 placeholder="What was it for?" aria-label="Expense details" />
           <input class="cal-exp-amount" type="number" min="0.01" step="0.01" inputmode="decimal" data-exp-field="amount"
                  value="${escapeHtml(String(expense.amount ?? ''))}" aria-label="Expense amount in rupees" />
         </div>
-        ${noteParts.length ? `<span class="cal-exp-note">${noteParts.join(' · ')}</span>` : ''}
+        <div class="cal-exp-meta">
+          <input class="cal-exp-date" type="date" data-exp-field="expense_date" value="${escapeHtml(expense.expense_date)}" aria-label="Expense date" />
+          ${noteParts.length ? `<span class="cal-exp-note" title="${escapeHtml(noteParts.join(' · '))}">${noteParts.join(' · ')}</span>` : ''}
+        </div>
       </div>
     </div>`;
   }
