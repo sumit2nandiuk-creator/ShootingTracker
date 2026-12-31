@@ -2645,7 +2645,7 @@ test('the + chooser has separate paste boxes for a shooting entry and an expense
   const shootMarkup = chooser.slice(shootBox, shootButton);
   const expenseMarkup = chooser.slice(expenseBox, expenseButton);
   assert.match(shootMarkup, /placeholder="29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao/, 'the shooting box shows what a shooting line looks like');
-  assert.match(expenseMarkup, /placeholder="Rishkaw-30/, 'the expense box shows what an expense line looks like');
+  assert.match(expenseMarkup, /placeholder="20\/12 Hhh 555/, 'the expense box shows a dated line it now understands');
   assert.ok(shootMarkup.indexOf('placeholder=') > shootMarkup.indexOf('<textarea'), 'the example is the box hint, not a caption');
   assert.ok(expenseMarkup.indexOf('placeholder=') > expenseMarkup.indexOf('<textarea'));
 

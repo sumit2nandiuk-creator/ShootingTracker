@@ -7,6 +7,7 @@ const { parseMessage, classifyLine, findDate, findAmount } = require('../../serv
 
 // A fixed Saturday, so relative words and year inference are deterministic.
 const NOW = new Date(2026, 11, 19, 10, 0, 0);
+const NOW_YMD = '2026-12-19';
 
 const parse = (text, now = NOW) => parseMessage(text, { now });
 const only = (result) => {
@@ -299,14 +300,15 @@ test('the shooting-entry box reads only entries, the expense box only expenses',
   assert.equal(expenses.mode, 'expenses');
   assert.deepEqual(expenses.events, [], 'no entries come out of the expense box');
   assert.deepEqual(
-    expenses.expenses.map((expense) => [expense.details, expense.amount]),
+    expenses.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
     [
-      ['Lights', 450],
-      ['Cha badam', 20]
+      // in the expense box a dated price line is money spent that day
+      ['Xyz', 1000, '2027-12-31'],
+      ['Lights', 450, NOW_YMD],
+      ['Cha badam', 20, NOW_YMD]
     ]
   );
-  assert.deepEqual(expenses.ignoredLines, ['31/12/27 xyz 1000']);
-  assert.deepEqual(expenses.unrecognizedLines, [], 'the entry line is not flagged as a broken expense');
+  assert.deepEqual(expenses.unrecognizedLines, [], 'nothing here is a broken line');
 
   const both = parseMessage(message, { now: NOW });
   assert.equal(both.mode, 'both');
@@ -322,9 +324,14 @@ test('"31/12/27 xyz 1000" is a dated entry called xyz with a ₹1,000 payment', 
   assert.match(event.title, /^xyz/, 'the price is not part of the title');
   assert.equal(event.fee, 1000, 'the price becomes the payment amount');
 
-  // the same line through the expense box is not mistaken for an expense
+  // the same line through the expense box is money spent on that date — the
+  // box decides what the line means
   const asExpense = parseMessage('31/12/27 xyz 1000', { now: NOW, mode: 'expenses' });
-  assert.deepEqual(asExpense.expenses, []);
+  assert.deepEqual(
+    asExpense.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [['Xyz', 1000, '2027-12-31']]
+  );
+  assert.deepEqual(asExpense.events, [], 'still no entries from the expense box');
 });
 
 test('a hand-typed expense list with short prices is read in full', () => {
@@ -369,4 +376,32 @@ test('"31/01 djdj 7000" fills the date, the title and the payment — and keeps 
   const withVenue = parseMessage('29 Dec 2026 — Sonarpur, 6:30 pm — Some Show', { now: NOW, mode: 'entries' });
   assert.equal(withVenue.events[0].title, 'Some Show (Sonarpur)');
   assert.doesNotMatch(withVenue.events[0].title, /20\d\d/, 'the date already says the year');
+});
+
+test('the expense box reads a dated line, a glued price and a plain price', () => {
+  const message = ['20/12 Hhh 555', '', 'Bhh45', '', 'Hj55'].join('\n');
+  const result = parseMessage(message, { now: NOW, mode: 'expenses' });
+
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [
+      ['Hhh', 555, '2026-12-20'], // the date on the line, not today
+      ['Bhh', 45, NOW_YMD],
+      ['Hj', 55, NOW_YMD]
+    ]
+  );
+  assert.deepEqual(result.unrecognizedLines, []);
+  assert.deepEqual(result.ignoredLines, []);
+
+  // the month-name form works the same way
+  const named = parseMessage('20 Dec Hhh 555', { now: NOW, mode: 'expenses' });
+  assert.deepEqual(
+    named.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [['Hhh', 555, '2026-12-20']]
+  );
+
+  // and the shooting box still reads that line as a show entry
+  const entries = parseMessage('20/12 Hhh 555', { now: NOW, mode: 'entries' });
+  assert.deepEqual(entries.expenses, [], 'no expenses from the entry box');
+  assert.equal(entries.events.length, 1, 'it is an entry there');
 });
