@@ -892,7 +892,7 @@ test('a preview enables the Import Selected button immediately when rows are che
             unrecognizedLines: [],
             counts: { new: 1, duplicates: 0, updated: 0 },
             events: [
-              { uid: 'ev-1', status: 'new', title: 'Show (Sonarpur, 2027)', shoot_date: '2027-12-29', possibleDuplicate: false, sameDateEntries: [] }
+              { uid: 'ev-1', status: 'new', title: 'Show (Sonarpur)', shoot_date: '2027-12-29', possibleDuplicate: false, sameDateEntries: [] }
             ]
           };
         }
@@ -3752,6 +3752,87 @@ test('closing the preview brings the + popup back with the text still in the box
     closeOverlay(elements['#cal-import-modal']);
     assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), false, 'back to the + popup');
     assert.equal(elements['#choose-entry-expense-text'].value, 'Ssh 28\nDndn 88', 'and the message is still there to edit');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('a payment written on the line reaches the preview row', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const els = {
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '.cal-import-select-bar': { hidden: false },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'entries',
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 1, duplicates: 0, updated: 0 },
+            events: [
+              {
+                uid: 'wa-djdj',
+                status: 'new',
+                title: 'djdj',
+                shoot_date: '2027-01-31',
+                end_date: null,
+                start_time: null,
+                end_time: null,
+                venue: null,
+                notes: null,
+                fee: 7000,
+                possibleDuplicate: false,
+                sameDateEntries: []
+              }
+            ],
+            expenses: []
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    await card.previewRawText('31/01 djdj 7000', { mode: 'entries' });
+    const html = els['#cal-import-list'].innerHTML;
+    assert.match(html, /data-row-title>djdj</, 'the title has no year in brackets');
+    assert.match(html, /data-fee-pill>₹7,000</, 'the ₹7,000 from the line is shown on the row');
+    assert.match(html, /data-edit-field="fee" value="7000"/, 'and sits in the Payment Amount field');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;

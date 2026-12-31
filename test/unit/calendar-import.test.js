@@ -505,10 +505,10 @@ test('CalendarImportService parses pasted WhatsApp schedules, keeps richest entr
   const uniqueNew = preview.events.filter((e) => e.status === 'new' && !e.possibleDuplicate);
   assert.equal(uniqueNew.length, 9);
   assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-29' && e.start_time === '18:30' && e.venue === 'Sonarpur'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Shesh Proshno (Rehearsal, Afternoon, 2026)'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Cholo Potol Tuli (Rehearsal, Evening, 2026)'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '15:00' && e.venue === 'Academy' && e.title === 'Shesh Proshno (Academy, 2027)'));
-  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '18:30' && e.venue === 'Academy' && e.title === 'Dudh Kheyechhe Myao (Academy, 2027)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Shesh Proshno (Rehearsal, Afternoon)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Cholo Potol Tuli (Rehearsal, Evening)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '15:00' && e.venue === 'Academy' && e.title === 'Shesh Proshno (Academy)'));
+  assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-01-01' && e.start_time === '18:30' && e.venue === 'Academy' && e.title === 'Dudh Kheyechhe Myao (Academy)'));
   assert.ok(uniqueNew.some((e) => e.shoot_date === '2027-04-13' && e.start_time === '18:30' && e.venue === 'Behala Sarat Sadan'));
 
   const applied = await service.apply(scope, {
@@ -569,12 +569,12 @@ test('CalendarImportService converts Bengali schedule preview to English and det
     fromDate: '2026-12-19'
   });
   assert.equal(applied.added, 2);
-  assert.equal(inserted[0].title, 'Dudh Kheyechhe Myao (Rehearsal, 2026)');
+  assert.equal(inserted[0].title, 'Dudh Kheyechhe Myao (Rehearsal)');
   assert.equal(inserted[0].notes, 'Rehearsal (to confirm with Benu)');
   assert.equal(inserted[0].extra.ical_source, 'text_import');
   assert.equal(inserted[1].start_time, '18:30');
   assert.equal(inserted[1].venue, 'Academy');
-  assert.equal(inserted[1].title, 'Dudh Kheyechhe Myao (Rehearsal, Academy, 2027)');
+  assert.equal(inserted[1].title, 'Dudh Kheyechhe Myao (Rehearsal, Academy)');
 });
 
 test('CalendarImportService applies per-event popup edits including payment amount, coordinator, and status', async () => {
@@ -584,7 +584,7 @@ test('CalendarImportService applies per-event popup edits including payment amou
   const existing = [
     {
       id: 42,
-      title: 'Existing Show (2026)',
+      title: 'Existing Show',
       shoot_date: '2026-12-28',
       end_date: null,
       start_time: '18:00',
@@ -645,7 +645,7 @@ test('CalendarImportService applies per-event popup edits including payment amou
     fromDate: '2026-12-19',
     overrides: {
       'u-new': {
-        title: 'New Show (Sonarpur, 2026)',
+        title: 'New Show (Sonarpur)',
         shoot_date: '2026-12-30',
         start_time: '18:30',
         venue: 'Sonarpur Hall',
@@ -655,7 +655,7 @@ test('CalendarImportService applies per-event popup edits including payment amou
         notes: 'Confirmed fee'
       },
       'u-upd': {
-        title: 'Existing Show (Academy, 2026)',
+        title: 'Existing Show (Academy)',
         fee: '', // blank leaves existing fee untouched!
         notes: 'Updated note'
       }
@@ -664,7 +664,7 @@ test('CalendarImportService applies per-event popup edits including payment amou
   assert.equal(res.added, 1);
   assert.equal(res.updated, 1);
   assert.deepEqual(upsertedCoordinators, ['Benu Da']);
-  assert.equal(inserted[0].title, 'New Show (Sonarpur, 2026)');
+  assert.equal(inserted[0].title, 'New Show (Sonarpur)');
   assert.equal(inserted[0].shoot_date, '2026-12-30');
   assert.equal(inserted[0].start_time, '18:30');
   assert.equal(inserted[0].venue, 'Sonarpur Hall');

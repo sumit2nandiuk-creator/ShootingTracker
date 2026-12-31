@@ -606,13 +606,12 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
   }
 
   const finalVenue = venue ? venue.replace(/\s+/g, ' ').trim().slice(0, MAX_VENUE_LEN) : null;
-  const year = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(0, 4) : '';
+  // the date already says the year — the title stays plain
   const finalTitle = formatTitleWithMeta({
     baseTitle,
     isRehearsal,
     periodLabel,
-    venue: finalVenue,
-    year
+    venue: finalVenue
   }).slice(0, MAX_TITLE_LEN);
   const finalNotes = extraNotes.length
     ? [...new Set(extraNotes.map((n) => n.trim()).filter(Boolean))].join('; ').slice(0, MAX_NOTES_LEN)

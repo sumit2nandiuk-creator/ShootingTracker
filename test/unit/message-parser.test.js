@@ -57,7 +57,7 @@ test('a dated show is an entry, even when the message says "paid"', () => {
   assert.equal(result.expenses.length, 0);
   assert.equal(result.events.length, 1);
   assert.equal(result.events[0].shoot_date, '2027-01-01');
-  assert.equal(result.events[0].title, 'Show Academy (2027)', 'the payment words are not part of the title');
+  assert.equal(result.events[0].title, 'Show Academy', 'the payment words are not part of the title');
 });
 
 test('times and show words keep a line on the entry side', () => {
@@ -355,4 +355,18 @@ test('the expense box reports the lines it could not read', () => {
     'the unreadable lines are named, not dropped'
   );
   assert.ok(result.unrecognizedLines.every((line) => line.reason), 'each with a reason');
+});
+
+test('"31/01 djdj 7000" fills the date, the title and the payment — and keeps the year out of the title', () => {
+  const result = parseMessage('31/01 djdj 7000', { now: NOW, mode: 'entries' });
+  assert.equal(result.events.length, 1);
+  const [event] = result.events;
+  assert.equal(event.shoot_date, '2027-01-31', '31 January (day first)');
+  assert.equal(event.title, 'djdj', 'no year bracketed onto the name');
+  assert.equal(event.fee, 7000, 'the price is the payment amount');
+
+  // a venue is still worth keeping, the year is not
+  const withVenue = parseMessage('29 Dec 2026 — Sonarpur, 6:30 pm — Some Show', { now: NOW, mode: 'entries' });
+  assert.equal(withVenue.events[0].title, 'Some Show (Sonarpur)');
+  assert.doesNotMatch(withVenue.events[0].title, /20\d\d/, 'the date already says the year');
 });
