@@ -78,10 +78,13 @@ const MAX_MESSAGE_LINES = 400;
  * Parse one pasted message.
  *
  * @param {string} rawText
- * @param {{ now?: Date }} [options]
+ * @param {{ now?: Date, mode?: 'both'|'entries'|'expenses' }} [options] — `mode` keeps the
+ *   two paste boxes apart: a shooting-entry box reads only entries, an expense box only expenses.
  * @returns {{ events: object[], expenses: object[], unrecognizedLines: object[], ignoredLines: string[], sourceLanguage: 'en'|'bn'|'mixed', cancelledCount: number, selfSkippedCount: number, invalidCount: number }}
  */
-function parseMessage(rawText, { now = new Date() } = {}) {
+function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
+  const wantEntries = mode !== 'expenses';
+  const wantExpenses = mode !== 'entries';
   const text = String(rawText ?? '');
   const rawLines = text.split(/\r?\n/);
   if (rawLines.length > MAX_MESSAGE_LINES) {
@@ -127,7 +130,7 @@ function parseMessage(rawText, { now = new Date() } = {}) {
   // like "Commission 2400" that carries no expense keyword of its own. Once at
   // least one expense is certain, those plain "something + amount" lines join
   // it instead of being flagged.
-  const hasCertainExpense = rows.some((row) => row.classified.kind === 'expense');
+  const hasCertainExpense = wantExpenses && rows.some((row) => row.classified.kind === 'expense');
   const expenses = [];
   const scheduleLines = [];
   const unknownReasons = new Map();
@@ -135,7 +138,13 @@ function parseMessage(rawText, { now = new Date() } = {}) {
   for (const row of rows) {
     const { classified, stripped, lineNumber } = row;
     if (classified.kind === 'expense') {
-      expenses.push(buildExpense(classified, { stripped, lineNumber, now }));
+      // the shooting-entry box leaves money lines alone, and vice versa
+      if (wantExpenses) expenses.push(buildExpense(classified, { stripped, lineNumber, now }));
+      else ignoredLines.push(stripped);
+      continue;
+    }
+    if (!wantEntries) {
+      ignoredLines.push(stripped); // an entry line pasted into the expense box
       continue;
     }
     if (hasCertainExpense && isRescuableExpense(row)) {
@@ -151,7 +160,7 @@ function parseMessage(rawText, { now = new Date() } = {}) {
     scheduleLines.push({ lineNumber, text: stripLeadingPayment(row.original, stripped) });
   }
 
-  const scheduleText = scheduleLines.map((line) => line.text).join('\n');
+  const scheduleText = wantEntries ? scheduleLines.map((line) => line.text).join('\n') : '';
   let schedule = { events: [], unrecognizedLines: [], sourceLanguage: 'en', cancelledCount: 0, selfSkippedCount: 0, invalidCount: 0 };
   let scheduleError = null;
   if (scheduleText.trim()) {
@@ -183,8 +192,9 @@ function parseMessage(rawText, { now = new Date() } = {}) {
       });
 
   return {
-    events: schedule.events || [],
-    expenses,
+    mode,
+    events: wantEntries ? schedule.events || [] : [],
+    expenses: wantExpenses ? expenses : [],
     unrecognizedLines: renumbered.sort((a, b) => a.lineNumber - b.lineNumber),
     ignoredLines,
     sourceLanguage: sawBengali ? 'bn' : 'en',

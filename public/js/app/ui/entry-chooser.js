@@ -83,7 +83,9 @@ export class EntryChooser {
     }
     this.#returnHere($('#cal-import-modal'));
     this.close();
-    const pending = this.actions.previewPastedMessage(raw);
+    // the shooting-entry box reads entries only, the expense box expenses only
+    const mode = kind === 'expense' ? 'expenses' : 'entries';
+    const pending = this.actions.previewPastedMessage(raw, mode);
     // the box is only emptied once the message was actually read, so a failed
     // read leaves the text there to try again
     if (pending && typeof pending.then === 'function') {

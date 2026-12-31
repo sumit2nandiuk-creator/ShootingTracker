@@ -89,7 +89,7 @@ class Application {
       newExpense: (dateKey) => this.expenses.openCreate(dateKey),
       // the + popup takes a pasted chat message (expenses, schedule, or both)
       // and opens the same preview the Profile card uses
-      previewPastedMessage: (rawText) => this.calendarImport.previewRawText(rawText),
+      previewPastedMessage: (rawText, mode) => this.calendarImport.previewRawText(rawText, { mode }),
       editShoot: (shoot) => this.shootForm.open(shoot),
       // the entry point does not exist in a member's app, and the modal's own
       // open() re-checks the role — belt and braces

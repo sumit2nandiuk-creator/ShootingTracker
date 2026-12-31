@@ -3528,3 +3528,123 @@ test('dismissing the sheet while it is still reading does not let the reply reop
     else delete globalThis.window;
   }
 });
+
+test('each + popup box asks the server for its own half of the message', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+
+  const elements = {
+    '#choose-entry-modal': { classList: { add() {}, remove() {}, contains: () => false }, addEventListener() {} },
+    '#shoot-modal': { classList: { add() {}, remove() {}, contains: () => true } },
+    '#expense-modal': { classList: { add() {}, remove() {}, contains: () => true } },
+    '#cal-import-modal': { classList: { add() {}, remove() {}, contains: () => true } },
+    '#choose-entry-shoot-text': { value: '31/12/27 xyz 1000' },
+    '#choose-entry-expense-text': { value: 'Kfc 154' }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => elements[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+
+  const sent = [];
+  try {
+    const chooser = new EntryChooser({
+      actions: {
+        previewPastedMessage: (raw, mode) => sent.push({ raw, mode }),
+        newShoot() {},
+        newExpense() {},
+        notifyError() {}
+      }
+    });
+    chooser.mount();
+
+    chooser.previewPasted('shoot');
+    chooser.previewPasted('expense');
+    assert.deepEqual(sent, [
+      { raw: '31/12/27 xyz 1000', mode: 'entries' },
+      { raw: 'Kfc 154', mode: 'expenses' }
+    ]);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
+
+test('the preview keeps to the box it came from and says so', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const els = {
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-expense-summary': { textContent: '' },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-expense-list': { innerHTML: '', querySelectorAll: () => [] },
+    '.cal-import-select-bar': { hidden: false },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  const sent = [];
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport(payload) {
+          sent.push(payload);
+          return {
+            mode: payload.mode,
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 0, duplicates: 0, updated: 0, expenses: 0 },
+            events: [],
+            expenses: []
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    await card.previewRawText('31/12/27 xyz 1000', { mode: 'entries' });
+    assert.equal(sent[0].mode, 'entries');
+    assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Shooting Entries');
+    assert.match(els['#cal-import-list'].innerHTML, /No dated entries found/, 'an entries-only read does not invent expenses');
+
+    await card.previewRawText('Kfc 154', { mode: 'expenses' });
+    assert.equal(sent[1].mode, 'expenses');
+    assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Expenses');
+    assert.match(els['#cal-import-list'].innerHTML, /No expenses found/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});

@@ -352,9 +352,11 @@ export class CalendarImportCard {
    * Preview a message pasted in the + button's chooser.
    *
    * @param {string} rawText
+   * @param {{ mode?: 'entries'|'expenses' }} [options] which box it came from: the
+   *   shooting-entry box reads only entries, the expense box only expenses
    * @returns {Promise<boolean>} true when the message was read
    */
-  async previewRawText(rawText) {
+  async previewRawText(rawText, { mode = 'both' } = {}) {
     if (this.busy) return false;
     const raw = String(rawText ?? '').trim();
     if (!raw) {
@@ -367,7 +369,7 @@ export class CalendarImportCard {
     this.#showLoading();
     const token = this.previewToken;
     try {
-      const preview = await this.api.previewCalendarImport({ scheduleText: raw, fromDate });
+      const preview = await this.api.previewCalendarImport({ scheduleText: raw, fromDate, mode });
       if (token !== this.previewToken) return false; // dismissed while reading
       this.edits.clear();
       this.expandedUids.clear();
@@ -379,6 +381,7 @@ export class CalendarImportCard {
         fromDate,
         icsContent: null,
         scheduleText: raw,
+        mode: preview.mode || mode,
         sourceLanguage: preview.sourceLanguage || 'en'
       };
       this.#renderPreview(this.previewState);
@@ -398,13 +401,16 @@ export class CalendarImportCard {
     const titleEl = $('#cal-import-modal-title');
     if (titleEl) {
       const expenseCount = (this.previewState?.expenses || []).length;
-      titleEl.textContent = scheduleText && expenseCount && !events.length
-        ? 'Preview Expenses'
-        : sourceLanguage === 'bn'
-          ? 'Preview Bengali → English Schedule'
-          : scheduleText
-            ? 'Preview Pasted Schedule'
-            : 'Preview Calendar Events';
+      const mode = this.previewState?.mode;
+      const heading = (() => {
+        if (!scheduleText) return 'Preview Calendar Events';
+        if (expenseCount && !events.length) return 'Preview Expenses';
+        if (mode === 'entries') return 'Preview Shooting Entries';
+        if (mode === 'expenses') return 'Preview Expenses';
+        if (sourceLanguage === 'bn') return 'Preview Bengali → English Schedule';
+        return 'Preview Pasted Schedule';
+      })();
+      titleEl.textContent = heading;
     }
     const actionable = events.filter((e) => e.status === 'new' || e.status === 'updated');
     const todayYmd = CalendarImportCard.todayYmd();
@@ -452,9 +458,17 @@ export class CalendarImportCard {
     if (!listEl) return;
     if (!actionable.length) {
       const expenseCount = (this.previewState?.expenses || []).length;
-      listEl.innerHTML = expenseCount
-        ? `<p class="cal-import-empty muted small">No new entries in this message — the ${expenseCount === 1 ? 'expense' : 'expenses'} above ${expenseCount === 1 ? 'is' : 'are'} ready to add.</p>`
-        : `<p class="cal-import-empty muted small">Everything in this range is already up to date. Nothing new to import.</p>`;
+      const expenseOnly = this.previewState?.mode === 'expenses';
+      const entryOnly = this.previewState?.mode === 'entries';
+      if (expenseCount) {
+        listEl.innerHTML = `<p class="cal-import-empty muted small">No new entries in this message — the ${expenseCount === 1 ? 'expense' : 'expenses'} above ${expenseCount === 1 ? 'is' : 'are'} ready to add.</p>`;
+      } else if (expenseOnly) {
+        listEl.innerHTML = '<p class="cal-import-empty muted small">No expenses found in that message. Check the lines for a name and a price, e.g. “Kfc 154”.</p>';
+      } else if (entryOnly) {
+        listEl.innerHTML = '<p class="cal-import-empty muted small">No dated entries found in that message. Give each line a date, e.g. “31/12/27 xyz 1000”.</p>';
+      } else {
+        listEl.innerHTML = '<p class="cal-import-empty muted small">Everything in this range is already up to date. Nothing new to import.</p>';
+      }
       this.#syncApplyCount();
       return;
     }
@@ -899,7 +913,8 @@ export class CalendarImportCard {
     try {
       const payload = {
         selectedUids,
-        fromDate: this.previewState.fromDate
+        fromDate: this.previewState.fromDate,
+        mode: this.previewState.mode || 'both'
       };
       if (Object.keys(overrides).length) payload.overrides = overrides;
       if (this.previewState.scheduleText) payload.scheduleText = this.previewState.scheduleText;
