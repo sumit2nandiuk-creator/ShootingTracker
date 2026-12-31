@@ -4408,3 +4408,112 @@ test('the working veil sits over the whole popup', () => {
   assert.match(card, /veil\.className = 'cal-import-working'/, 'the sheet adds it while it works');
   assert.match(card, /#clearWorking\(\)/, 'and takes it down again');
 });
+
+test('an added message leaves its box empty for the next + tap', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const modal = {
+    classList: {
+      values: new Set(['hidden']),
+      add(v) { this.values.add(v); },
+      remove(v) { this.values.delete(v); },
+      contains(v) { return this.values.has(v); }
+    },
+    addEventListener() {}
+  };
+  const shoot = { value: '31/01 djdj 7000' };
+  const expense = { value: 'Ghh 43' };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) =>
+        sel === '#choose-entry-modal'
+          ? modal
+          : sel === '#choose-entry-shoot-text'
+            ? shoot
+            : sel === '#choose-entry-expense-text'
+              ? expense
+              : null,
+      querySelectorAll: () => []
+    }
+  });
+  try {
+    const chooser = new EntryChooser({ actions: { notifyError() {} } });
+
+    chooser.clearRead('entries');
+    assert.equal(shoot.value, '', 'the shooting box is empty');
+    assert.equal(expense.value, 'Ghh 43', 'the expense box is untouched');
+
+    shoot.value = 'again';
+    chooser.clearRead('expenses');
+    assert.equal(shoot.value, 'again');
+    assert.equal(expense.value, '', 'the expense box is empty');
+
+    chooser.clearRead('both');
+    assert.equal(shoot.value, '');
+
+    // and an empty box shows its example text again
+    assert.equal(chooser.pastedText('shoot'), '');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
+
+test('a fully added message clears its box, a half-added one keeps the leftovers', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+
+  const runImport = async (unrecognizedLines) => {
+    const { els } = importEls();
+    const cleared = [];
+    const reopened = [];
+    await withImportDocument(els, async () => {
+      const card = new CalendarImportCard({
+        api: {
+          async previewCalendarImport() {
+            return {
+              mode: 'entries',
+              sourceLanguage: 'en',
+              unrecognizedLines,
+              counts: { new: 1, duplicates: 0, updated: 0 },
+              events: [
+                {
+                  uid: 'wa-1',
+                  status: 'new',
+                  title: 'djdj',
+                  shoot_date: '2027-01-31',
+                  possibleDuplicate: false,
+                  sameDateEntries: []
+                }
+              ],
+              expenses: []
+            };
+          },
+          async applyCalendarImport() {
+            return { added: 1, updated: 0, configured: false, sourceUrl: null, lastSyncedAt: null, lastSummary: {} };
+          }
+        },
+        actions: {
+          notify() {},
+          notifyError() {},
+          dataChanged: async () => {},
+          goHome() {},
+          reopenPasteChooser: (arg) => reopened.push(arg),
+          clearPastedBox: (mode) => cleared.push(mode)
+        }
+      });
+      await card.previewRawText('31/01 djdj 7000', { mode: 'entries' });
+      await card.applySelected();
+    });
+    return { cleared, reopened };
+  };
+
+  const clean = await runImport([]);
+  assert.deepEqual(clean.cleared, ['entries'], 'the box the message came from is emptied');
+
+  const partial = await runImport([{ lineNumber: 2, text: 'Hh43', reason: 'No date found' }]);
+  assert.deepEqual(partial.cleared, [], 'nothing is thrown away while something is left to fix');
+  assert.deepEqual(partial.reopened, [{ mode: 'entries', text: 'Hh43' }], 'the popup gets the leftovers instead');
+});

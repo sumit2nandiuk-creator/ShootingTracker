@@ -94,6 +94,8 @@ class Application {
       // lines that could not be read
       reopenPasteChooser: ({ mode, text } = {}) =>
         this.entryChooser.openWith(mode === 'expenses' ? 'expense' : 'shoot', text),
+      // an added message leaves its box empty for the next + tap
+      clearPastedBox: (mode) => this.entryChooser.clearRead(mode),
       goHome: () => this.setView('dashboard'),
       editShoot: (shoot) => this.shootForm.open(shoot),
       // the entry point does not exist in a member's app, and the modal's own

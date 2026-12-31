@@ -1015,6 +1015,7 @@ export class CalendarImportCard {
         // a mixed message: the entries are in, but the expenses still need
         // their own tap, so the sheet stays open rather than losing them
         this.#notify(parts.length ? `Calendar imported: ${parts.join(', ')}.` : 'No changes were needed.');
+        if (parts.length) this.#clearPastedBox('entries');
         this.#syncApplyCount();
         return;
       }
@@ -1057,6 +1058,8 @@ export class CalendarImportCard {
       return;
     }
 
+    // everything in the box went in: it starts empty next time + is tapped
+    this.#clearPastedBox(mode);
     await this.#showSuccessTick(tick);
     this.closePreview();
     if (this.actions && typeof this.actions.dataChanged === 'function') {
@@ -1065,6 +1068,17 @@ export class CalendarImportCard {
     // let the sheet finish sliding away before home appears
     await new Promise((resolve) => setTimeout(resolve, 260));
     if (this.actions && typeof this.actions.goHome === 'function') this.actions.goHome();
+  }
+
+  /**
+   * Empty the box the message came from — only ever after a full success. A
+   * message read from a calendar URL has no box to clear.
+   */
+  #clearPastedBox(mode = 'both') {
+    if (!this.previewState?.scheduleText) return;
+    if (this.actions && typeof this.actions.clearPastedBox === 'function') {
+      this.actions.clearPastedBox(mode);
+    }
   }
 
   /** Shut the sheet in the same frame, so the next layer can open at once. */
