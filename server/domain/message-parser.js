@@ -45,6 +45,10 @@ const RULES = {
   /** "Kfc - 154", "Auto-15": a short name, a dash, a price. */
   nameAmount: /^[^\d\n]{2,40}?\s*[-–—:]\s*(?:₹|৳|rs\.?)?\s*\d[\d,]*(?:\.\d{1,2})?\s*(?:\/-)?$/i,
 
+  /** "Bubu 30", "Cha badam 20": a short name, a space, a price. */
+  nameSpaceAmount:
+    /^[^\d\n]{2,40}?\s+(?:₹|৳|rs\.?|inr|taka|tk)?\s*\d[\d,]*(?:\.\d{1,2})?\s*(?:\/-)?$/i,
+
   /** "December 2026" on its own is a section heading, not a price. */
   monthHeading: /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+20\d{2}$/i,
 
@@ -248,9 +252,14 @@ function classifyLine(normalized, { now = new Date(), raw = '', defaultDate = nu
 
   if (RULES.monthHeading.test(normalized)) return { kind: 'schedule' };
 
-  // "Kfc - 154", "Auto-15", "Rishkaw-30": a name and a price with no show words
-  // is an expense, whatever the name happens to be.
-  if (!hasIncomeWord && !hasTime && RULES.nameAmount.test(normalized) && amount.value) {
+  // "Kfc - 154", "Auto-15", "Rishkaw-30", "Bubu 30": a name and a price with no
+  // show words is an expense, whatever the name happens to be.
+  if (
+    !hasIncomeWord &&
+    !hasTime &&
+    amount.value &&
+    (RULES.nameAmount.test(normalized) || RULES.nameSpaceAmount.test(normalized))
+  ) {
     return {
       kind: 'expense',
       date: dated,
