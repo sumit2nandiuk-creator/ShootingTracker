@@ -125,7 +125,13 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
       return;
     }
 
-    const classified = classifyLine(normalized, { now, raw: stripped, defaultDate: headingDate });
+    const classified = classifyLine(normalized, {
+      now,
+      raw: stripped,
+      defaultDate: headingDate,
+      // the expense box reads a dated price line as an expense
+      preferExpense: wantExpenses && !wantEntries
+    });
     rows.push({ lineNumber, original, stripped, normalized, classified });
   });
 
@@ -246,7 +252,10 @@ function isRescuableExpense(row) {
  * @param {{ now?: Date }} [options]
  * @returns {{ kind: 'expense'|'schedule'|'unknown', date: string|null, relativeLabel: string|null, amount: number|null, details: string, warnings: string[], reason?: string }}
  */
-function classifyLine(normalized, { now = new Date(), raw = '', defaultDate = null, forceExpense = false } = {}) {
+function classifyLine(
+  normalized,
+  { now = new Date(), raw = '', defaultDate = null, forceExpense = false, preferExpense = false } = {}
+) {
   // Match the vocabulary against the line as typed *and* as normalized: a
   // Bengali "খরচ" is a keyword before transliteration turns it into "Khoroch".
   const both = raw && raw !== normalized ? `${normalized}\n${raw}` : normalized;
@@ -275,6 +284,20 @@ function classifyLine(normalized, { now = new Date(), raw = '', defaultDate = nu
       details: cleanDetails(detailSource, { date, amount }),
       warnings: []
     };
+  }
+
+  // The expense box decides intent: there, a dated line that ends in a price is
+  // money spent on that date — "20/12 Hhh 555" is ₹555 on 20 December. In the
+  // shooting box the very same line stays a show entry.
+  if (preferExpense && !hasIncomeWord && !hasTime && amount.value && date.ymd) {
+    const withoutDate = normalized
+      .replace(date.matchText, ' ')
+      .replace(/^[\s—–\-:;,./]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (RULES.nameSpaceAmount.test(withoutDate) || RULES.nameGluedAmount.test(withoutDate)) {
+      return expenseResult(normalized, detailSource, { ...date }, amount, { hasIncomeWord });
+    }
   }
 
   if (RULES.monthHeading.test(normalized)) return { kind: 'schedule' };

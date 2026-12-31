@@ -813,7 +813,15 @@ test('CalendarImportService honours the box a message came from (mode: entries /
   const expenses = await service.preview(scope, { scheduleText: message, fromDate: '2026-12-01', mode: 'expenses' });
   assert.equal(expenses.mode, 'expenses');
   assert.deepEqual(expenses.events, [], 'the expense box produces no entries');
-  assert.deepEqual(expenses.expenses.map((e) => [e.details, e.amount]), [['Lights', 450]]);
+  assert.deepEqual(
+    expenses.expenses.map((e) => [e.details, e.amount, e.expense_date]),
+    // the dated line the entry box reads as a show is money spent that day
+    // when it was pasted into the expense box
+    [
+      ['Xyz', 1000, '2027-12-31'],
+      ['Lights', 450, expenses.expenses[1].expense_date]
+    ]
+  );
 
   // the payment survives the apply step, not just the preview
   const applied = await service.apply(scope, {
@@ -825,4 +833,32 @@ test('CalendarImportService honours the box a message came from (mode: entries /
   assert.equal(applied.added, 1);
   assert.equal(inserted[0].fee, 1000);
   assert.match(inserted[0].title, /^xyz/);
+});
+
+test('a dated expense keeps the date written on its line', async () => {
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: { findForCalendarCompare: async () => [], insertCalendarShoot: async () => 1, updateCalendarShoot: async () => false },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const preview = await service.preview(DataScope.forSelf(7), {
+    scheduleText: ['20/12 Hhh 555', 'Bhh45', 'Hj55'].join('\n'),
+    fromDate: '2026-12-01',
+    mode: 'expenses'
+  });
+
+  assert.deepEqual(
+    preview.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [
+      ['Hhh', 555, '2026-12-20'],
+      ['Bhh', 45, preview.expenses[1].expense_date],
+      ['Hj', 55, preview.expenses[2].expense_date]
+    ],
+    'the first row carries 20 December from the text; the others default to today'
+  );
+  assert.ok(
+    preview.expenses[0].warnings.every((warning) => !/no date/i.test(warning)),
+    'a dated row does not warn about assuming today'
+  );
 });
