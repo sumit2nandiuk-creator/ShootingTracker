@@ -4577,3 +4577,119 @@ test('the inline editor offers the same fields as the New Entry form', async () 
     assert.match(details, /<summary>More Details<\/summary>/);
   });
 });
+
+test('the confirmation card is a designed dialog, not a bare box', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'js', 'app', 'ui', 'confirm-dialog.js'), 'utf8');
+
+  const modal = html.slice(html.indexOf('id="confirm-modal"'), html.indexOf('id="drawer-backdrop"'));
+  assert.match(modal, /class="confirm-head"[\s\S]{0,220}id="confirm-icon"/, 'an icon sits beside the question');
+  assert.match(modal, /class="confirm-body"/);
+  assert.match(modal, /class="modal-foot confirm-foot"/, 'the actions have their own footer');
+  assert.doesNotMatch(modal, /class="modal-head"/, 'no plain modal header any more');
+
+  const icon = css.slice(css.indexOf('.confirm-icon {'), css.indexOf('.confirm-icon {') + 320);
+  assert.match(icon, /width: 44px/);
+  assert.match(icon, /border-radius: 15px/);
+  const danger = css.slice(css.indexOf('.confirm-foot .btn-danger {'), css.indexOf('.confirm-foot .btn-danger {') + 200);
+  assert.match(danger, /background: var\(--red\)/, 'the destructive choice is the filled one');
+  assert.match(danger, /color: #fff/);
+  const foot = css.slice(css.indexOf('.confirm-foot {'), css.indexOf('.confirm-foot {') + 260);
+  assert.match(foot, /min-height: 44px|flex: 1 1 0/);
+
+  assert.match(js, /CONFIRM_ICONS/, 'each tone has its own drawing');
+  assert.match(js, /#setTone\(tone\)|this\.#setTone\(tone\)/, 'ask() colours the dialog');
+  assert.match(js, /#setTone\('money'\)/, 'a payment question gets the rupee disc');
+});
+
+test('the confirmation bolds the name being deleted, and cancelling resolves false', async () => {
+  const { ConfirmDialog } = await load('ui/confirm-dialog.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const mk = (extra = {}) => ({
+    textContent: '',
+    innerHTML: '',
+    hidden: true,
+    value: '',
+    dataset: {},
+    handlers: {},
+    classList: {
+      set: new Set(['hidden']),
+      add(c) { this.set.add(c); },
+      remove(c) { this.set.delete(c); },
+      contains(c) { return this.set.has(c); }
+    },
+    addEventListener(type, fn) { this.handlers[type] = fn; },
+    focus() { this.focused = true; },
+    querySelectorAll: () => [],
+    ...extra
+  });
+
+  const dialogEl = mk();
+  const els = {
+    '#confirm-modal': mk({ querySelector: (sel) => (sel === '.confirm-dialog' ? dialogEl : null) }),
+    '#confirm-title': mk(),
+    '#confirm-message': mk(),
+    '#confirm-icon': mk(),
+    '#confirm-amount-wrap': mk(),
+    '#confirm-amount-label': mk(),
+    '#confirm-amount': mk(),
+    '#confirm-error': mk(),
+    '#confirm-cancel': mk(),
+    '#confirm-accept': mk()
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      activeElement: { focus() {} }
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const dialog = new ConfirmDialog();
+    dialog.mount();
+
+    const answer = dialog.ask('Delete “djdj”? Its payments will be removed too.', {
+      title: 'Delete this entry?',
+      confirmLabel: 'Delete'
+    });
+
+    assert.equal(els['#confirm-title'].textContent, 'Delete this entry?');
+    assert.match(els['#confirm-message'].innerHTML, /<b>“djdj”<\/b>/, 'the entry being deleted stands out');
+    assert.equal(dialogEl.dataset.tone, 'danger', 'a delete reads as dangerous');
+    assert.match(els['#confirm-icon'].innerHTML, /svg/, 'and carries its own icon');
+    assert.equal(els['#confirm-accept'].textContent, 'Delete');
+    assert.equal(els['#confirm-modal'].classList.contains('hidden'), false, 'the dialog is open');
+
+    els['#confirm-cancel'].handlers.click();
+    assert.equal(await answer, false, 'Cancel resolves false');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('the entry drawer keeps its import bookkeeping to itself', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'public', 'js', 'app', 'ui', 'shoot-drawer.js'),
+    'utf8'
+  );
+  assert.doesNotMatch(source, /Extra Fields/i, 'raw ical_* columns are not shown to the user');
+  assert.doesNotMatch(source, /shoot\.extra/, 'nothing reads the import bag any more');
+});

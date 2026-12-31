@@ -593,17 +593,22 @@
 
   <!-- reusable in-app confirmation dialog -->
   <div class="modal-backdrop confirm-backdrop hidden" id="confirm-modal">
-    <section class="modal confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
-      <div class="modal-head"><h3 id="confirm-title">Please confirm</h3></div>
-      <div class="confirm-message" id="confirm-message"></div>
-      <div class="confirm-amount-wrap" id="confirm-amount-wrap" hidden>
-        <div class="field">
-          <label for="confirm-amount" id="confirm-amount-label">Amount received (₹)</label>
-          <input type="number" id="confirm-amount" min="0" step="0.01" inputmode="decimal" />
-        </div>
-        <div class="confirm-error" id="confirm-error" role="alert" hidden></div>
+    <section class="modal confirm-dialog" data-tone="danger" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <div class="confirm-head">
+        <span class="confirm-icon" id="confirm-icon" aria-hidden="true"></span>
+        <h3 id="confirm-title">Please confirm</h3>
       </div>
-      <div class="modal-foot">
+      <div class="confirm-body">
+        <p class="confirm-message" id="confirm-message"></p>
+        <div class="confirm-amount-wrap" id="confirm-amount-wrap" hidden>
+          <div class="field">
+            <label for="confirm-amount" id="confirm-amount-label">Amount received (₹)</label>
+            <input type="number" id="confirm-amount" min="0" step="0.01" inputmode="decimal" />
+          </div>
+          <div class="confirm-error" id="confirm-error" role="alert" hidden></div>
+        </div>
+      </div>
+      <div class="modal-foot confirm-foot">
         <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
         <button type="button" class="btn btn-danger" id="confirm-accept">Confirm</button>
       </div>
@@ -683,6 +688,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=95"></script>
+  <script type="module" src="js/app/main.js?v=96"></script>
 </body>
 </html>

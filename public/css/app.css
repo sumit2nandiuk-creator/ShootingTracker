@@ -645,11 +645,90 @@ html.overlay-open, body.overlay-open { overflow: hidden; }
 }
 .modal-head h3 { color: var(--text); text-transform: none; font-size: 16px; letter-spacing: 0; }
 .modal-head { border-bottom: 1px solid var(--line); }
-.confirm-backdrop { z-index: 100; align-items: center; justify-content: center; padding: 20px; }
-.confirm-dialog { width: min(430px, 100%); max-width: 430px; max-height: 90vh; margin: auto; border-radius: 18px; animation: confirm-pop .16s ease; }
+/* The confirmation: a compact card with a coloured icon, the question, and a
+   footer where the destructive button is the solid one. */
+.confirm-backdrop { z-index: 100; align-items: center; justify-content: center; padding: 18px; }
+.confirm-dialog {
+  width: min(400px, 100%);
+  max-width: 400px;
+  max-height: 88vh;
+  margin: auto;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  animation: confirm-pop .18s cubic-bezier(.2, .8, .3, 1);
+}
 .confirm-backdrop.closing .confirm-dialog { animation: confirm-pop-out .16s ease forwards; }
-.confirm-message { padding: 18px; color: var(--text); font-size: 14px; line-height: 1.5; }
-.confirm-amount-wrap { padding: 0 18px 18px; }
+.confirm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 20px 20px 0;
+}
+.confirm-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--red-soft);
+  color: var(--red);
+}
+.confirm-icon svg { width: 22px; height: 22px; }
+.confirm-dialog[data-tone="money"] .confirm-icon { background: var(--green-soft); color: var(--green); }
+.confirm-dialog[data-tone="default"] .confirm-icon { background: var(--accent-soft); color: var(--accent-strong); }
+.confirm-head h3 {
+  margin: 0;
+  padding-top: 6px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -.01em;
+  color: var(--text);
+  text-transform: none;
+}
+.confirm-body { padding: 8px 20px 18px; overflow-y: auto; }
+.confirm-message {
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+}
+.confirm-message b { font-weight: 700; color: var(--text); }
+.confirm-foot {
+  position: static;
+  display: flex;
+  gap: 10px;
+  padding: 13px 16px calc(15px + env(safe-area-inset-bottom));
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+  box-shadow: none;
+}
+.confirm-foot .btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 650;
+  box-shadow: none;
+}
+.confirm-foot .btn-ghost { background: var(--surface); }
+/* the dangerous choice is the filled one — you cannot miss what it does */
+.confirm-foot .btn-danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+.confirm-foot .btn-danger:hover { background: var(--red); border-color: var(--red); filter: brightness(1.06); }
+.confirm-foot .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.confirm-amount-wrap { padding: 4px 0 0; }
 .confirm-amount-wrap .field label { margin-bottom: 6px; }
 .confirm-amount-wrap input[type="number"] {
   width: 100%;
