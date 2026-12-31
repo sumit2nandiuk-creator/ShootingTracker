@@ -2486,7 +2486,7 @@ test('the paste box previews expenses from a message, with editable rows', async
   assert.match(row, /data-exp-field="details"/);
   assert.match(row, /data-exp-field="expense_date" value="2026-12-19"/);
   assert.match(row, /data-exp-field="amount"[\s\S]*value="450"/);
-  assert.match(row, /no date in the message — using today/, 'the assumed date is admitted on the row');
+  assert.match(row, /data-exp-today>today</, 'the assumed date is admitted with a small chip');
   assert.match(row, /from: spent 450 lights/, 'the original wording is kept');
   assert.doesNotMatch(row, /<label class="cal-import-row"/, 'the row is not a label wrapping its inputs');
 });
@@ -2865,7 +2865,7 @@ test('the preview sheet has one scrolling region so a long list never freezes th
   assert.doesNotMatch(listRule, /overflow-y:\s*auto/);
 });
 
-test('an expense row is two slim lines: name + amount, then date + origin', async () => {
+test('an expense row looks like an entry row: tick, name, badge, then one muted line', async () => {
   const { CalendarImportCard } = await load('ui/calendar-import-card.js');
   const fs = require('node:fs');
   const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
@@ -2879,25 +2879,30 @@ test('an expense row is two slim lines: name + amount, then date + origin', asyn
     warnings: []
   });
 
-  const line = row.slice(row.indexOf('cal-exp-line'), row.indexOf('cal-exp-meta'));
-  assert.match(line, /data-exp-field="details"/, 'the name and the amount share the first line');
-  assert.match(line, /data-exp-field="amount"/);
-  const meta = row.slice(row.indexOf('cal-exp-meta'));
-  assert.match(meta, /data-exp-field="expense_date"/, 'the date sits on the second line');
-  assert.match(meta, /cal-exp-note/);
+  // the same bones as an entry row
+  assert.match(row, /class="cal-import-row cal-import-exp-row"/);
+  assert.match(row, /class="pdf-check"[\s\S]{0,220}class="cal-exp-check"/, 'a tick in the same place');
+  assert.match(row, /data-exp-title>Kfc</, 'the name is the bold title');
+  assert.match(row, /cal-import-badge new[^>]*>New</, 'with the same New badge');
+  assert.match(row, /class="cal-import-edit-btn" data-exp-edit[^>]*>Edit</, 'and an Edit button');
 
-  // three stacked full-width fields is what made each expense a third of the screen
-  const metaRule = css.slice(css.indexOf('.cal-exp-meta {'), css.indexOf('.cal-exp-meta {') + 200);
-  assert.match(metaRule, /display:\s*flex/, 'date and note sit side by side');
-  assert.doesNotMatch(css, /\.cal-exp-meta \{ grid-template-columns: 1fr; \}/, 'no one-column collapse on phones');
-  const amountRule = css.slice(
-    css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-amount {'),
-    css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-amount {') + 320
+  const meta = row.slice(row.indexOf('cal-import-row-meta'), row.indexOf('cal-import-edit-panel'));
+  assert.match(meta, /data-exp-when>31 Dec 2026</, 'one muted line carries the date');
+  assert.match(meta, /class="cal-import-fee-pill" data-exp-pill[^>]*>₹154</, 'and the amount pill');
+
+  // the fields are not shouting from the row — they sit in the panel Edit opens
+  const panel = row.slice(row.indexOf('class="cal-import-edit-panel"'));
+  assert.match(panel, /^class="cal-import-edit-panel" data-exp-panel hidden/, 'it starts folded away');
+  assert.match(panel, /<label>Details \*<\/label>[\s\S]{0,220}data-exp-field="details"/);
+  assert.match(panel, /<label>Date \*<\/label>/);
+  assert.match(panel, /<label>Amount \(₹\) \*<\/label>/);
+  assert.match(panel, /form-grid cal-import-edit-form/, 'the panel uses the same form grid as the entry editor');
+
+  assert.match(
+    css,
+    /\.cal-import-expenses \.btn \{[\s\S]{0,200}position:\s*sticky/,
+    'the save button stays reachable while the list scrolls'
   );
-  assert.match(amountRule, /flex:\s*0 0 76px/, 'the amount keeps a narrow, fixed column');
-  assert.match(amountRule, /max-width:\s*76px/, 'and never grows past it');
-  assert.match(css, /position:\s*sticky;[\s\S]{0,80}bottom:\s*0;[\s\S]{0,200}\.cal-import-expenses|\.cal-import-expenses \.btn \{[\s\S]{0,200}position:\s*sticky/,
-    'the save button stays reachable while the list scrolls');
 });
 
 test('an expenses-only preview hides the entry controls and adds from the footer', async () => {
@@ -3737,32 +3742,30 @@ test('the preview keeps to the box it came from and says so', async () => {
   }
 });
 
-test('expense row fields cannot spill past the right edge', async () => {
+test('an expense row cannot spill past the right edge', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
   const fs = require('node:fs');
   const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
 
-  // the global `input { width: 100% }` rule is (0,2,1); a single class loses to it
-  const globalRule = css.match(/input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)[^{]*\{[^}]*width:\s*100%/);
-  assert.ok(globalRule, 'the app-wide input rule still sets width: 100%');
+  // Nothing sits side by side in the row any more, so the old field-pinning
+  // fight with the global `input { width: 100% }` rule is gone with it.
+  const row = CalendarImportCard.expenseRowHtml({
+    uid: 'msg-exp-1',
+    details: 'A rather long expense description that must wrap inside the card',
+    expense_date: '2026-12-31',
+    amount: 1540,
+    warnings: []
+  });
+  assert.match(row, /class="cal-import-row cal-import-exp-row"/, 'the row is the shared entry-row layout');
+  assert.doesNotMatch(row, /cal-exp-line|cal-exp-body|cal-exp-meta/, 'no hand-tuned side-by-side fields');
+  assert.doesNotMatch(css, /\.cal-exp-(line|body|meta|details|amount|date)\b/, 'and no orphaned rules for them');
 
-  for (const field of ['cal-exp-details', 'cal-exp-amount', 'cal-exp-date']) {
-    const scoped = `.cal-import-exp-row .cal-exp-body .${field} {`;
-    assert.ok(css.includes(scoped), `${field} is sized with three classes so it outranks the global rule`);
-    const rule = css.slice(css.indexOf(scoped), css.indexOf('}', css.indexOf(scoped)));
-    assert.match(rule, /flex:/, `${field} has an explicit flex size`);
-    assert.match(rule, /(min-width|max-width):/, `${field} is bounded`);
-  }
-
-  const detailsRule = css.slice(
-    css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-details {'),
-    css.indexOf('}', css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-details {'))
-  );
-  assert.match(detailsRule, /flex:\s*1 1 0/, 'the details field takes the leftover space, not 100%');
-  assert.match(detailsRule, /width:\s*0/, 'its base width is zero so it can only grow into what is left');
-
-  // and the flex rows themselves are allowed to shrink
-  assert.match(css, /\.cal-exp-line \{[^}]*min-width:\s*0/, 'the name/amount line may shrink');
-  assert.match(css, /\.cal-exp-meta \{[^}]*min-width:\s*0/, 'the date/note line may shrink');
+  // every shrinkable box is allowed to shrink
+  assert.match(css, /\.cal-import-row-body \{[^}]*min-width:\s*0/, 'the row body may shrink');
+  assert.match(css, /\.cal-import-row-main \{[^}]*width:\s*100%/, 'the tick + body span the row');
+  assert.match(css, /\.cal-import-row-meta \{[^}]*flex-wrap:\s*wrap/, 'the meta line wraps instead of overflowing');
+  const form = css.slice(css.indexOf('.cal-import-edit-form {'), css.indexOf('.cal-import-edit-form {') + 400);
+  assert.match(form, /min-width:\s*0/, 'the editor fields may shrink');
 });
 
 test('closing the preview brings the + popup back with the text still in the box', async () => {
@@ -4766,6 +4769,106 @@ test('shutting the + popup itself throws the draft away', async () => {
     shoot.value = '23/12 dhdh 3333';
     chooser.close();
     assert.equal(shoot.value, '23/12 dhdh 3333', 'a programmatic close leaves the text alone');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
+
+test('Edit opens an expense row\'s fields and the summary follows what is typed', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+
+  const fields = { details: 'Kfc', expense_date: '2026-12-31', amount: '154' };
+  const panel = { hidden: true, querySelector: () => null };
+  const title = { textContent: 'Kfc' };
+  const when = { textContent: '31 Dec 2026' };
+  const pill = { textContent: '₹154', hidden: false };
+  const editBtn = {
+    textContent: 'Edit',
+    aria: {},
+    setAttribute(name, value) { this.aria[name] = value; },
+    classList: { contains: (cls) => cls === 'cal-import-edit-btn' },
+    closest: (sel) => (sel === '.cal-import-exp-row' ? row : null)
+  };
+  const row = {
+    querySelector(sel) {
+      if (sel === '[data-exp-panel]') return panel;
+      const field = String(sel).match(/\[data-exp-field="([^"]+)"\]/);
+      if (field) return { value: fields[field[1]] };
+      if (sel === '[data-exp-title]') return title;
+      if (sel === '[data-exp-when]') return when;
+      if (sel === '[data-exp-pill]') return pill;
+      return null;
+    },
+    querySelectorAll: () => [editBtn]
+  };
+
+  const host = () => ({
+    handlers: {},
+    addEventListener(type, fn) {
+      (this.handlers[type] = this.handlers[type] || []).push(fn);
+    },
+    fire(type, event) {
+      for (const fn of this.handlers[type] || []) fn(event);
+    },
+    querySelectorAll: () => []
+  });
+  const list = host();
+  const expList = host();
+  const modal = Object.assign(host(), { classList: { contains: () => true } });
+  const els = {
+    '#calendar-import-card': host(),
+    '#cal-import-modal': modal,
+    '#cal-import-list': list,
+    '#cal-import-expense-list': expList,
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '', addEventListener() {} },
+    '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: '', addEventListener() {} }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {}
+    }
+  });
+
+  try {
+    const card = new CalendarImportCard({
+      api: {},
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+    card.mount();
+
+    // Edit opens the fields
+    list.fire('click', {
+      target: { closest: (sel) => (sel === '[data-exp-edit]' ? editBtn : null) },
+      preventDefault() {},
+      stopPropagation() {}
+    });
+    assert.equal(panel.hidden, false, 'the fields open under the row');
+    assert.equal(editBtn.textContent, 'Done', 'the button becomes Done');
+    assert.equal(editBtn.aria['aria-expanded'], 'true');
+
+    // typing keeps the row's summary honest
+    fields.details = 'Kfc bucket';
+    fields.amount = '999';
+    list.fire('input', { target: { dataset: { expField: 'amount' }, closest: () => row } });
+    assert.equal(title.textContent, 'Kfc bucket');
+    assert.equal(pill.textContent, '₹999');
+    assert.equal(pill.hidden, false);
+
+    fields.amount = '';
+    list.fire('change', { target: { dataset: { expField: 'amount' }, closest: () => row } });
+    assert.equal(pill.hidden, true, 'no amount, no pill');
+
+    // and the same handlers are wired on the expenses block
+    assert.ok((expList.handlers.click || []).length, 'the expenses block wires the same click handler');
+    assert.ok((expList.handlers.input || []).length, 'and the same input handler');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;

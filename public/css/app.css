@@ -2360,62 +2360,25 @@ body.tour-open { overflow: hidden; }
 /* an expenses-only read lists its rows straight in the sheet */
 .cal-import-list > .cal-import-exp-row { margin-bottom: 6px; }
 .cal-import-list > .cal-import-exp-row:last-child { margin-bottom: 0; }
-/* Two slim lines per expense — name + amount, then date + where it came from —
-   so a dozen of them fit on one phone screen. */
-.cal-import-exp-row {
-  display: flex; gap: 8px; align-items: flex-start;
-  min-width: 0;
-  max-width: 100%;
-  padding: 6px 7px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-.cal-import-exp-row.is-added { opacity: .5; }
-.cal-exp-check { width: 16px; height: 16px; margin-top: 8px; accent-color: var(--accent); flex: none; }
-.cal-exp-body { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
-.cal-exp-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.cal-exp-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* The global `input { width: 100% }` rule outranks a single class, which is how
-   the amount ended up pushed past the right edge — these three selectors are
-   specific enough to win, and pin each field to its share of the row. */
-.cal-import-exp-row .cal-exp-body .cal-exp-details {
-  flex: 1 1 0;
-  width: 0;
-  min-width: 0;
-  padding: 6px 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.cal-import-exp-row .cal-exp-body .cal-exp-amount {
-  flex: 0 0 76px;
-  width: 76px;
-  min-width: 76px;
-  max-width: 76px;
-  text-align: right;
-  padding: 6px 8px;
-  font-size: 13px;
-  font-weight: 700;
+/* An expense row is an entry row: tick, bold name, New badge + Edit, one muted
+   line with the date and the amount. The fields live in the panel Edit opens. */
+.cal-import-exp-row.is-added { opacity: .55; }
+.cal-import-exp-row .cal-import-fee-pill {
   color: var(--red);
-  font-variant-numeric: tabular-nums;
+  background: var(--red-soft);
+  border-color: var(--red-line);
 }
-.cal-import-exp-row .cal-exp-body .cal-exp-date {
-  flex: 0 0 126px;
-  width: 126px;
-  min-width: 126px;
-  padding: 3px 6px;
-  font-size: 11.5px;
+.cal-exp-today {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: var(--pill);
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--muted);
+  background: var(--slate-soft);
 }
-.cal-exp-amount { appearance: textfield; -moz-appearance: textfield; }
-.cal-exp-amount::-webkit-outer-spin-button,
-.cal-exp-amount::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.cal-exp-note {
-  flex: 1 1 auto; min-width: 0;
-  font-size: 10.5px; color: var(--muted); line-height: 1.3;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.cal-exp-note:empty { display: none; }
+
 /* The save button rides at the bottom of the scrolling area, so a long list of
    expenses never leaves it out of reach. */
 .cal-import-expenses .btn {
@@ -2426,39 +2389,4 @@ body.tour-open { overflow: hidden; }
   box-shadow: var(--shadow-up);
 }
 .cal-import-expenses .btn[hidden] { display: none; }
-/* Phones keep the compact shape but take the 16px font that stops iOS from
-   zooming the page the moment a field is tapped. */
-@media (max-width: 768px) {
-  .cal-import-exp-row .cal-exp-body .cal-exp-details,
-  .cal-import-exp-row .cal-exp-body .cal-exp-amount {
-    padding: 4px 7px;
-    font-size: 16px;
-  }
-  .cal-import-exp-row .cal-exp-body .cal-exp-date {
-    flex: 0 0 132px;
-    width: 132px;
-    min-width: 132px;
-    padding: 2px 6px;
-    font-size: 16px;
-  }
-  .cal-import-exp-row .cal-exp-body .cal-exp-amount {
-    flex: 0 0 84px;
-    width: 84px;
-    min-width: 84px;
-    max-width: 84px;
-  }
-  .cal-exp-check { margin-top: 6px; }
-}
-@media (max-width: 360px) {
-  .cal-import-exp-row .cal-exp-body .cal-exp-amount {
-    flex: 0 0 72px;
-    width: 72px;
-    min-width: 72px;
-    max-width: 72px;
-  }
-  .cal-import-exp-row .cal-exp-body .cal-exp-date {
-    flex: 0 0 120px;
-    width: 120px;
-    min-width: 120px;
-  }
 }
