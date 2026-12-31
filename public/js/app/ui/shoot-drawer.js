@@ -117,10 +117,6 @@ export class ShootDrawer {
       kvRow('Location', text(shoot.location)),
       kvRow('Contact', contact)
     ].join('');
-    const extraRows = Object.entries(shoot.extra || {})
-      .filter(([, value]) => text(value))
-      .map(([key, value]) => kvRow(escapeHtml(key), text(value)))
-      .join('');
 
     const subtitle =
       formatLongDateWithDay(shoot.shoot_date) +
@@ -132,7 +128,6 @@ export class ShootDrawer {
       <div class="drawer-body">
         ${detailRows ? `<div class="section"><h4>Details</h4><div class="kv kv-lead">${detailRows}</div></div>` : ''}
         ${shoot.notes ? `<div class="section"><h4>Notes</h4><div>${escapeHtml(shoot.notes)}</div></div>` : ''}
-        ${extraRows ? `<div class="section"><h4>Extra Fields (From Import)</h4><div class="kv">${extraRows}</div></div>` : ''}
         <div class="section"><h4>Payment</h4>
           <div class="pay-list">
             ${(shoot.payments || [])
