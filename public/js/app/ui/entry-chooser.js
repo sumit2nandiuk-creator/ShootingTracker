@@ -90,6 +90,19 @@ export class EntryChooser {
     this.actions.previewPastedMessage(raw, mode);
   }
 
+  /**
+   * Come back with one box already holding some text — the lines the preview
+   * could not read, so they can be fixed and read again.
+   *
+   * @param {'shoot'|'expense'} kind which box to fill
+   * @param {string} text what to put in it
+   */
+  openWith(kind = 'shoot', text = '') {
+    const field = this.fields[kind] || this.fields.shoot;
+    if (field) field.value = String(text || '');
+    this.open();
+  }
+
   open() {
     openOverlay(this.modal);
   }
