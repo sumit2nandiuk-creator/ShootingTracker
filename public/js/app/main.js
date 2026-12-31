@@ -7,7 +7,7 @@
  * report to the `actions` mediator defined here.
  */
 
-import { $, $$ } from './core/dom.js';
+import { $, $$, escapeHtml } from './core/dom.js';
 import { Store } from './core/store.js';
 import { ThemeController } from './core/theme.js';
 import { ApiClient } from './data/api-client.js';
@@ -303,7 +303,7 @@ class Application {
     }
     const target = (users || []).find((entry) => entry.email.toLowerCase() === String(viewingAs).toLowerCase());
     const name = (target && (target.name || target.email)) || viewingAs;
-    $('#viewing-banner-text').textContent = `Viewing ${name}'s data — new shoots and edits are saved to ${name}'s account.`;
+    $('#viewing-banner-text').innerHTML = `<b>Viewing ${escapeHtml(name)}'s data</b>`;
     banner.hidden = false;
   }
 

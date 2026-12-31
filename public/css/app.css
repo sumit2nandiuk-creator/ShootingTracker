@@ -1230,31 +1230,41 @@ body.app-ready .app-loader { opacity: 0; visibility: hidden; pointer-events: non
    A thin banner under the filter bar says whose data is on screen while an
    owner looks at another account. The `hidden` attribute is the source of
    truth for visibility — the [hidden] rule below keeps it above display:flex. */
+/* One slim line: whose data this is, and the way back. */
 .viewing-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 14px;
+  min-height: 34px;
   background: var(--amber-soft);
   border-bottom: 1px solid rgba(180, 83, 9, .18);
 }
 .viewing-banner[hidden] { display: none; }
 .viewing-banner-text {
   flex: 1;
+  min-width: 0;
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.25;
   color: var(--amber);
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.viewing-banner-text b { font-weight: 700; }
 .viewing-banner-back {
   flex: none;
-  padding: 5px 12px;
-  font-size: 12px;
+  padding: 4px 11px;
+  font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.5;
   color: var(--amber);
   border: 1px solid rgba(180, 83, 9, .3);
   border-radius: var(--pill);
   background: var(--surface);
+  box-shadow: none;
 }
 .viewing-banner-back:hover { background: #fff7ec; }
 
