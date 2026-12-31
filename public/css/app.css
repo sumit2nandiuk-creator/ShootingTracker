@@ -2122,6 +2122,30 @@ body.tour-open { overflow: hidden; }
   box-shadow: var(--focus-ring);
 }
 .choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 10px; }
+
+/* Reading a pasted message / calendar: the sheet opens with a spinner */
+.cal-import-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 48px 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cal-import-spinner {
+  width: 26px;
+  height: 26px;
+  border: 2.5px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: cal-import-spin .75s linear infinite;
+}
+@keyframes cal-import-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .cal-import-spinner { animation: none; }
+}
 .choose-entry-divider {
   display: flex;
   align-items: center;

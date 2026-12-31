@@ -1,6 +1,6 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
 import { dayKey, formatMoney, formatMonth, formatShortDate } from '../core/format.js';
-import { closeOverlay, openOverlay } from '../core/motion.js';
+import { cancelOverlayClose, closeOverlay, openOverlay } from '../core/motion.js';
 
 const EDIT_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
@@ -161,6 +161,7 @@ export class ExpensesView {
     try {
       if (id) await this.api.updateExpense(id, payload);
       else await this.api.createExpense(payload);
+      cancelOverlayClose(this.modal); // saved: do not bounce back to the + popup
       this.close();
       this.actions.notify(id ? 'Expense updated' : 'Expense added');
       await this.actions.dataChanged({ reloadMeta: false });
@@ -182,7 +183,10 @@ export class ExpensesView {
     if (!ok) return;
     try {
       await this.api.deleteExpense(expense.id);
-      if (String(this.form.elements.id.value) === String(expense.id)) this.close();
+      if (String(this.form.elements.id.value) === String(expense.id)) {
+        cancelOverlayClose(this.modal);
+        this.close();
+      }
       this.actions.notify('Expense deleted');
       await this.actions.dataChanged({ reloadMeta: false });
     } catch (error) {

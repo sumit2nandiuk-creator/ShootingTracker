@@ -1,5 +1,5 @@
 import { $, $$ } from '../core/dom.js';
-import { closeOverlay, openOverlay } from '../core/motion.js';
+import { closeOverlay, onOverlayClose, openOverlay } from '../core/motion.js';
 
 /**
  * The + button now asks what kind of entry to add: an income/shoot entry or a
@@ -8,6 +8,9 @@ import { closeOverlay, openOverlay } from '../core/motion.js';
  * The same popup also takes a pasted message (a whole expense list, a schedule,
  * or both) and hands it to the import preview — so a chat message can be logged
  * without going to Profile first.
+ *
+ * Whatever it opens comes back to it: dismiss the income form, the expense form
+ * or the preview, and this popup is waiting underneath.
  */
 export class EntryChooser {
   constructor({ actions }) {
@@ -21,14 +24,8 @@ export class EntryChooser {
     $$('#btn-new-shoot, #btn-new-shoot-fab').forEach((button) =>
       button.addEventListener('click', () => this.open())
     );
-    $('#btn-choose-income')?.addEventListener('click', () => {
-      this.close();
-      this.actions.newShoot();
-    });
-    $('#btn-choose-expense')?.addEventListener('click', () => {
-      this.close();
-      this.actions.newExpense();
-    });
+    $('#btn-choose-income')?.addEventListener('click', () => this.chooseIncome());
+    $('#btn-choose-expense')?.addEventListener('click', () => this.chooseExpense());
     this.pasteButton?.addEventListener('click', () => this.previewPasted());
     $$('#choose-entry-modal [data-close]').forEach((button) =>
       button.addEventListener('click', () => this.close())
@@ -40,6 +37,23 @@ export class EntryChooser {
 
   pastedText() {
     return String(this.text?.value || '').trim();
+  }
+
+  /** Come back to this popup once `element` is dismissed. */
+  #returnHere(element) {
+    onOverlayClose(element, () => this.open());
+  }
+
+  chooseIncome() {
+    this.#returnHere($('#shoot-modal'));
+    this.close();
+    this.actions.newShoot();
+  }
+
+  chooseExpense() {
+    this.#returnHere($('#expense-modal'));
+    this.close();
+    this.actions.newExpense();
   }
 
   /**
@@ -58,9 +72,18 @@ export class EntryChooser {
       }
       return;
     }
-    if (this.text) this.text.value = ''; // the text lives on in the preview
+    this.#returnHere($('#cal-import-modal'));
     this.close();
-    this.actions.previewPastedMessage(raw);
+    const pending = this.actions.previewPastedMessage(raw);
+    // the box is only emptied once the message was actually read, so a failed
+    // read leaves the text there to try again
+    if (pending && typeof pending.then === 'function') {
+      pending.then((ok) => {
+        if (ok && this.text) this.text.value = '';
+      });
+    } else if (this.text) {
+      this.text.value = '';
+    }
   }
 
   open() {

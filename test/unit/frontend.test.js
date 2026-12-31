@@ -872,8 +872,8 @@ test('CalendarImportCard.previewText enables Import Selected button immediately 
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
-      documentElement: { classList: { add() {}, remove() {} } },
-      body: { classList: { add() {}, remove() {} } },
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
       querySelector: (sel) => els[sel] || null,
       querySelectorAll: () => []
     }
@@ -2940,6 +2940,326 @@ test('an expenses-only preview hides the entry controls', async () => {
     await card.previewRawText('5 Jan 2027 — Show');
     assert.equal(els['.cal-import-select-bar'].hidden, false);
     assert.equal(els['#btn-cal-import-apply'].hidden, false, 'the import button is back');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('reading a pasted message shows a spinner, and Add Expenses is live afterwards', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const els = {
+    '#cal-import-text': { value: '' },
+    '#cal-import-range': { value: 'recent30' },
+    '.cal-import-select-bar': { hidden: false },
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-text': { disabled: false },
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: 'Import Selected' },
+    '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
+    '#cal-import-expense-summary': { textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-expense-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...this.innerHTML.matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        previewCalendarImport: async () => {
+          await pending;
+          return {
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 0, duplicates: 0, updated: 0, expenses: 1 },
+            events: [],
+            expenses: [{ uid: 'msg-exp-1', details: 'Kfc', expense_date: '2026-12-31', amount: 154, warnings: [] }]
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    const settled = card.previewRawText('Expenses today\nKfc - 154');
+    // the sheet answers the tap straight away
+    assert.equal(els['#cal-import-modal'].classList.contains('hidden'), false, 'the sheet opens while reading');
+    assert.match(els['#cal-import-list'].innerHTML, /cal-import-spinner/, 'a spinner says the message is being read');
+    assert.match(els['#cal-import-list'].innerHTML, /Reading…/);
+    assert.equal(els['.cal-import-select-bar'].hidden, true, 'no entry controls during the read');
+
+    release();
+    assert.equal(await settled, true);
+
+    assert.doesNotMatch(els['#cal-import-list'].innerHTML, /cal-import-spinner/, 'the spinner gives way to the rows');
+    assert.equal(
+      els['#btn-cal-import-add-expenses'].disabled,
+      false,
+      'Add Expenses is tappable as soon as the rows appear (it used to stay greyed out and inert)'
+    );
+    assert.equal(els['#btn-cal-import-add-expenses'].textContent, 'Add 1 Expense');
+    assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Expenses');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('a failed read closes the sheet and keeps the text for another try', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const els = {
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  const errors = [];
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          throw new Error('Server said no');
+        }
+      },
+      actions: { notify() {}, notifyError: (m) => errors.push(m), dataChanged() {} }
+    });
+    assert.equal(await card.previewRawText('Rishkaw-30'), false, 'the caller is told the read failed');
+    assert.equal(els['#cal-import-modal'].classList.contains('hidden'), true, 'the sheet closes again');
+    assert.deepEqual(errors, ['Server said no']);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('the + popup comes back when what it opened is dismissed, but not after a save', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const { closeOverlay, cancelOverlayClose, openOverlay } = await load('core/motion.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const overlay = () => {
+    const values = new Set(['hidden']);
+    return {
+      classList: {
+        add: (v) => values.add(v),
+        remove: (v) => values.delete(v),
+        contains: (v) => values.has(v)
+      },
+      addEventListener() {},
+      firstElementChild: null
+    };
+  };
+  const elements = {
+    '#choose-entry-modal': overlay(),
+    '#shoot-modal': overlay(),
+    '#expense-modal': overlay(),
+    '#cal-import-modal': overlay(),
+    '#choose-entry-text': { value: '', addEventListener() {} },
+    '#btn-choose-text-preview': { disabled: false, addEventListener() {} }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => elements[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const opened = [];
+    const chooser = new EntryChooser({
+      actions: {
+        newShoot: () => opened.push('shoot'),
+        newExpense: () => opened.push('expense'),
+        previewPastedMessage: () => opened.push('preview'),
+        notifyError() {}
+      }
+    });
+    chooser.mount();
+    chooser.open();
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), false);
+
+    // pick Income → the chooser steps aside, the form opens
+    chooser.chooseIncome();
+    assert.deepEqual(opened, ['shoot']);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), true);
+
+    // cancelling the form brings the chooser back
+    openOverlay(elements['#shoot-modal']);
+    closeOverlay(elements['#shoot-modal']);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), false, 'back to the + popup');
+
+    // …and picking Expense does the same
+    chooser.chooseExpense();
+    openOverlay(elements['#expense-modal']);
+    closeOverlay(elements['#expense-modal']);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), false);
+
+    // the pasted-message preview too
+    elements['#choose-entry-text'].value = 'Rishkaw-30';
+    chooser.previewPasted();
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), true);
+    openOverlay(elements['#cal-import-modal']);
+    closeOverlay(elements['#cal-import-modal']);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), false);
+
+    // but a save (which cancels the pending return) leaves the chooser closed
+    chooser.chooseIncome();
+    cancelOverlayClose(elements['#shoot-modal']);
+    openOverlay(elements['#shoot-modal']);
+    closeOverlay(elements['#shoot-modal']);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), true, 'a saved entry returns to the list, not here');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('the + popup paste box has no example text in it', async () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const chooser = html.slice(html.indexOf('id="choose-entry-modal"'), html.indexOf('id="expense-modal"'));
+  const textarea = chooser.slice(chooser.indexOf('<textarea'), chooser.indexOf('</textarea>'));
+  assert.doesNotMatch(textarea, /placeholder=/, 'the hint is gone from the box');
+  assert.match(textarea, /id="choose-entry-text"/);
+  assert.match(chooser, /for="choose-entry-text">Paste a message</, 'the label still says what the box is for');
+});
+
+test('dismissing the sheet while it is still reading does not let the reply reopen it', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const modal = {
+    classList: {
+      values: new Set(['hidden']),
+      add(v) { this.values.add(v); },
+      remove(v) { this.values.delete(v); },
+      contains(v) { return this.values.has(v); }
+    },
+    firstElementChild: null
+  };
+  const els = {
+    '#cal-import-modal': modal,
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          await pending;
+          return { sourceLanguage: 'en', unrecognizedLines: [], counts: { new: 0 }, events: [], expenses: [] };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    const settled = card.previewRawText('Rishkaw-30');
+    card.closePreview(); // the user gives up waiting
+    release();
+    assert.equal(await settled, false);
+    assert.equal(modal.classList.contains('hidden'), true, 'the dismissed sheet stays dismissed');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;

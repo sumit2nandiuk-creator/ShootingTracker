@@ -17,6 +17,7 @@ export const prefersReducedMotion = () =>
 /** Longest exit animation in the stylesheet; the fallback timer outlives it. */
 const EXIT_MS = 200;
 const openOverlays = new Set();
+const closeHandlers = new WeakMap();
 
 function syncScrollLock() {
   if (typeof document === 'undefined') return;
@@ -35,6 +36,32 @@ export function openOverlay(element) {
 }
 
 /**
+ * Ask to be told when this overlay closes.
+ *
+ * Used to hand control back to the popup that opened it — close the income
+ * form and the "+" chooser is there again. The handler runs once; passing no
+ * handler clears it.
+ */
+export function onOverlayClose(element, handler) {
+  if (!element) return;
+  if (typeof handler === 'function') closeHandlers.set(element, handler);
+  else closeHandlers.delete(element);
+}
+
+/** Forget a pending onOverlayClose handler (e.g. the child saved, so do not go back). */
+export function cancelOverlayClose(element) {
+  if (element) closeHandlers.delete(element);
+}
+
+function fireClosed(element) {
+  const handler = closeHandlers.get(element);
+  if (handler) {
+    closeHandlers.delete(element);
+    handler();
+  }
+}
+
+/**
  * Hide an overlay *after* its exit animation, so a sheet slides away instead of
  * blinking out.
  */
@@ -44,6 +71,7 @@ export function closeOverlay(element) {
     element.classList.add('hidden');
     openOverlays.delete(element);
     syncScrollLock();
+    fireClosed(element);
     return;
   }
 
@@ -52,10 +80,14 @@ export function closeOverlay(element) {
   const finish = () => {
     if (done) return;
     done = true;
+    // reopened while the exit animation was running (a child handed control
+    // back): leave it on screen
+    if (!element.classList.contains('closing')) return;
     element.classList.remove('closing');
     element.classList.add('hidden');
     openOverlays.delete(element);
     syncScrollLock();
+    fireClosed(element);
   };
 
   const panel = element.firstElementChild;
