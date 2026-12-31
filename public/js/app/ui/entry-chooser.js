@@ -103,6 +103,21 @@ export class EntryChooser {
     this.open();
   }
 
+  /**
+   * The message was added, so the box starts empty next time the + button is
+   * tapped. A message that was only partly added keeps its leftovers instead
+   * (see openWith), and a cancelled preview keeps everything.
+   *
+   * @param {'entries'|'expenses'|'both'} mode which box was read
+   */
+  clearRead(mode = 'both') {
+    const kinds = mode === 'expenses' ? ['expense'] : mode === 'entries' ? ['shoot'] : ['shoot', 'expense'];
+    for (const kind of kinds) {
+      const field = this.fields[kind];
+      if (field) field.value = '';
+    }
+  }
+
   open() {
     openOverlay(this.modal);
   }
