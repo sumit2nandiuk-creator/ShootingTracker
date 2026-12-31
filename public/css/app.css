@@ -2082,7 +2082,57 @@ body.tour-open { overflow: hidden; }
 .expense-actions svg { width: 16px; height: 16px; }
 
 /* The + button's income / expense chooser. */
-.choose-entry-note { margin: 0; padding: 14px 18px 0; }
+.choose-entry-note { margin: 0; padding: 10px 18px 0; }
+
+/* Paste-a-message box above the income / expense options. */
+.choose-entry-paste { padding: 14px 18px 0; }
+.choose-entry-paste-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--muted);
+}
+.choose-entry-textarea {
+  width: 100%;
+  min-height: 78px;
+  max-height: 40vh;
+  resize: vertical;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+}
+.choose-entry-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 8px; }
+.choose-entry-paste-btn[disabled] { opacity: .55; }
+.choose-entry-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 18px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.choose-entry-divider::before,
+.choose-entry-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+@media (max-width: 768px) {
+  .choose-entry-textarea { font-size: 16px; }
+}
 .choose-entry-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px 18px 18px; }
 .choose-entry-option {
   display: flex; flex-direction: column; align-items: center; gap: 5px;

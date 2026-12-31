@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Financial Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=73" />
+  <link rel="stylesheet" href="css/app.css?v=74" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -511,6 +511,15 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
+      <div class="choose-entry-paste">
+        <label class="choose-entry-paste-label" for="choose-entry-text">Paste a message</label>
+        <textarea id="choose-entry-text" class="choose-entry-textarea" rows="3" spellcheck="false"
+          placeholder="Expenses, shows, or both — English or Bengali&#10;Rishkaw-30&#10;Cha badam -20&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao"></textarea>
+        <button type="button" class="btn btn-ghost choose-entry-paste-btn" id="btn-choose-text-preview" disabled>
+          Read pasted message
+        </button>
+      </div>
+      <div class="choose-entry-divider"><span>or add one at a time</span></div>
       <p class="muted small choose-entry-note">What would you like to add?</p>
       <div class="choose-entry-options">
         <button type="button" class="choose-entry-option income" id="btn-choose-income">
@@ -673,6 +682,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=81"></script>
+  <script type="module" src="js/app/main.js?v=82"></script>
 </body>
 </html>

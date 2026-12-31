@@ -2618,3 +2618,185 @@ test('an expense row without details or with a zero amount is refused before sav
     else delete globalThis.document;
   }
 });
+
+test('the + chooser takes a pasted message above the income / expense options', async () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const chooser = html.slice(html.indexOf('id="choose-entry-modal"'), html.indexOf('id="expense-modal"'));
+  const pasteBox = chooser.indexOf('id="choose-entry-text"');
+  const pasteButton = chooser.indexOf('id="btn-choose-text-preview"');
+  const income = chooser.indexOf('id="btn-choose-income"');
+  const expense = chooser.indexOf('id="btn-choose-expense"');
+
+  assert.ok(pasteBox > -1, 'the popup has a paste box');
+  assert.ok(pasteButton > pasteBox, 'with its own button');
+  assert.ok(pasteBox < income && pasteBox < expense, 'the paste box sits above the income / expense options');
+  assert.ok(pasteButton < income && pasteButton < expense);
+  assert.match(chooser, /<textarea id="choose-entry-text"[^>]*rows="3"/);
+  assert.match(chooser, /id="btn-choose-text-preview"[^>]*disabled/, 'nothing pasted yet, so the button starts disabled');
+});
+
+test('EntryChooser hands a pasted message to the preview and stays out of the way', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const classList = () => {
+    const values = new Set(['hidden']);
+    return {
+      values,
+      add: (v) => values.add(v),
+      remove: (v) => values.delete(v),
+      contains: (v) => values.has(v)
+    };
+  };
+  const listeners = new Map();
+  const makeEl = (extra = {}) => ({
+    addEventListener: (type, fn) => listeners.set(`${type}:${listeners.size}`, fn),
+    ...extra
+  });
+  const elements = {
+    '#choose-entry-modal': Object.assign(makeEl(), { classList: classList(), firstElementChild: null }),
+    '#choose-entry-text': Object.assign(makeEl(), { value: '' }),
+    '#btn-choose-text-preview': Object.assign(makeEl(), { disabled: true })
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => elements[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  const previews = [];
+  const errors = [];
+  try {
+    const chooser = new EntryChooser({
+      actions: {
+        previewPastedMessage: (raw) => previews.push(raw),
+        newShoot() {},
+        newExpense() {},
+        notifyError: (message) => errors.push(message)
+      }
+    });
+    chooser.mount();
+
+    // empty box → the button does nothing and stays disabled
+    chooser.syncPasteButton();
+    assert.equal(elements['#btn-choose-text-preview'].disabled, true);
+    chooser.previewPasted();
+    assert.deepEqual(previews, []);
+    assert.deepEqual(errors, [], 'tapping an empty box is not an error worth shouting about');
+
+    // a pasted list → preview opens with the exact text, the box is cleared
+    elements['#choose-entry-text'].value = 'Rishkaw-30\nCha badam -20';
+    chooser.syncPasteButton();
+    assert.equal(elements['#btn-choose-text-preview'].disabled, false);
+    chooser.previewPasted();
+    assert.deepEqual(previews, ['Rishkaw-30\nCha badam -20']);
+    assert.equal(elements['#choose-entry-text'].value, '');
+    assert.equal(elements['#btn-choose-text-preview'].disabled, true);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), true, 'the chooser closes behind the preview');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('CalendarImportCard.previewRawText can be driven from the + chooser', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const sent = [];
+  const els = {
+    '#cal-import-text': { value: '' },
+    '#cal-import-range': { value: 'recent30' },
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-text': { disabled: false },
+    '#btn-cal-import-apply': { disabled: true, textContent: 'Import Selected' },
+    '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
+    '#cal-import-expense-summary': { textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-expense-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...this.innerHTML.matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport(payload) {
+          sent.push(payload);
+          return {
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 0, duplicates: 0, updated: 0, expenses: 2 },
+            events: [],
+            expenses: [
+              { uid: 'msg-exp-1', details: 'Rishkaw', expense_date: '2026-12-19', amount: 30, warnings: [] },
+              { uid: 'msg-exp-2', details: 'Cha badam', expense_date: '2026-12-19', amount: 20, warnings: [] }
+            ]
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    await card.previewRawText('Expenses today\nRishkaw-30\nCha badam -20');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].scheduleText, 'Expenses today\nRishkaw-30\nCha badam -20');
+    assert.equal(els['#cal-import-text'].value, 'Expenses today\nRishkaw-30\nCha badam -20', 'the text is kept in the Profile card too');
+    assert.equal(els['#cal-import-modal'].classList.contains('hidden'), false, 'the preview opens');
+    assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Expenses');
+    assert.equal(els['#btn-cal-import-add-expenses'].textContent, 'Add 2 Expenses');
+
+    await card.previewRawText('   ');
+    assert.equal(sent.length, 1, 'blank text is not sent to the server');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
