@@ -4708,3 +4708,66 @@ test('the + popup has no Cancel footer — the ✕ is the way out', () => {
   const options = css.slice(css.indexOf('.choose-entry-options {'), css.indexOf('.choose-entry-options {') + 260);
   assert.match(options, /env\(safe-area-inset-bottom\)/, 'the options clear the home bar themselves now');
 });
+
+test('shutting the + popup itself throws the draft away', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+  const modal = {
+    handlers: {},
+    classList: {
+      values: new Set(['hidden']),
+      add(v) { this.values.add(v); },
+      remove(v) { this.values.delete(v); },
+      contains(v) { return this.values.has(v); }
+    },
+    addEventListener(type, fn) { this.handlers[type] = fn; }
+  };
+  const closeButton = { dataset: { close: '' }, handlers: {}, addEventListener(type, fn) { this.handlers[type] = fn; } };
+  const shoot = { value: '23/12 dhdh 3333' };
+  const expense = { value: 'Dh dh 33' };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) =>
+        sel === '#choose-entry-modal'
+          ? modal
+          : sel === '#choose-entry-shoot-text'
+            ? shoot
+            : sel === '#choose-entry-expense-text'
+              ? expense
+              : null,
+      querySelectorAll: (sel) =>
+        String(sel).includes('[data-close]') ? [closeButton] : []
+    }
+  });
+  try {
+    const chooser = new EntryChooser({ actions: { notifyError() {} } });
+    chooser.mount();
+    chooser.open();
+
+    closeButton.handlers.click();
+    assert.equal(shoot.value, '', 'the shooting box is empty');
+    assert.equal(expense.value, '', 'so is the expense box');
+    assert.equal(modal.classList.contains('hidden'), true, 'and the popup is shut');
+
+    // tapping the backdrop is the same thing
+    shoot.value = 'again';
+    modal.handlers.click({ target: { id: 'choose-entry-modal' } });
+    assert.equal(shoot.value, '', 'a tap outside discards the draft too');
+
+    // but coming back from the preview keeps it (that is the cancel path)
+    shoot.value = '23/12 dhdh 3333';
+    chooser.close();
+    assert.equal(shoot.value, '23/12 dhdh 3333', 'a programmatic close leaves the text alone');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
