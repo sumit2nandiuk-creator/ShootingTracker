@@ -35,14 +35,14 @@ test('parseScheduleText handles full WhatsApp theatre schedule with sections, mo
   assert.ok(!events.some((e) => /^Academy\b/i.test(e.title)));
 
   // Year rollover inferred accurately and bracket metadata added cleanly
-  assert.ok(events.some((e) => e.shoot_date === '2026-11-30' && e.title === 'Sarada (Rehearsal, 2026)'));
-  assert.ok(events.some((e) => e.shoot_date === '2026-12-02' && e.title === 'Sarada (Rehearsal, 2026)'));
+  assert.ok(events.some((e) => e.shoot_date === '2026-11-30' && e.title === 'Sarada (Rehearsal)'));
+  assert.ok(events.some((e) => e.shoot_date === '2026-12-02' && e.title === 'Sarada (Rehearsal)'));
   assert.ok(events.some((e) => e.shoot_date === '2026-12-10' && e.notes === 'Rehearsal (Film Service)'));
   assert.ok(events.some((e) => e.shoot_date === '2026-12-27' && e.notes === 'Rehearsal (to confirm with Benu)'));
 
   // Slash-separated afternoon/evening line creates two separate entries with clean single brackets
-  assert.ok(events.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Shesh Proshno (Rehearsal, Afternoon, 2026)'));
-  assert.ok(events.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Cholo Potol Tuli (Rehearsal, Evening, 2026)'));
+  assert.ok(events.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Shesh Proshno (Rehearsal, Afternoon)'));
+  assert.ok(events.some((e) => e.shoot_date === '2026-12-30' && e.title === 'Cholo Potol Tuli (Rehearsal, Evening)'));
 
   // Timed entry sorts before all-day duplicate on 13 Dec
   const dec13 = events.filter((e) => e.shoot_date === '2026-12-13');
@@ -53,9 +53,9 @@ test('parseScheduleText handles full WhatsApp theatre schedule with sections, mo
   // Performance entry sorts before rehearsal repeat at identical time on 1 Jan
   const jan1At15 = events.filter((e) => e.shoot_date === '2027-01-01' && e.start_time === '15:00');
   assert.equal(jan1At15.length, 2);
-  assert.equal(jan1At15[0].title, 'Shesh Proshno (Academy, 2027)');
+  assert.equal(jan1At15[0].title, 'Shesh Proshno (Academy)');
   assert.equal(jan1At15[0].venue, 'Academy');
-  assert.equal(jan1At15[1].title, 'Shesh Proshno (Rehearsal, Academy, 2027)');
+  assert.equal(jan1At15[1].title, 'Shesh Proshno (Rehearsal, Academy)');
   assert.equal(jan1At15[1].venue, 'Academy');
 
   // Re-parsing produces identical deterministic UIDs
@@ -79,11 +79,11 @@ test('parseScheduleText handles numeric dates, time ranges, and rejects empty or
   assert.equal(events[0].start_time, '15:00');
   assert.equal(events[0].end_time, '17:30');
   assert.equal(events[0].venue, 'Gyan Manch');
-  assert.equal(events[0].title, 'Winter Play (Gyan Manch, 2026)');
+  assert.equal(events[0].title, 'Winter Play (Gyan Manch)');
 
   assert.equal(events[1].shoot_date, '2027-01-05');
   assert.equal(events[1].start_time, '18:15');
-  assert.equal(events[1].title, 'Evening Shoot (2027)');
+  assert.equal(events[1].title, 'Evening Shoot');
 
   assert.throws(() => parseScheduleText('   '), /paste a schedule message/i);
   assert.throws(() => parseScheduleText('No dates here at all'), /dated schedule entries/i);
@@ -124,19 +124,19 @@ test('parseScheduleText converts Bengali WhatsApp schedules to English with note
 
   const byKey = (date, match) => events.find((e) => e.shoot_date === date && match(e));
 
-  assert.equal(byKey('2026-11-30', (e) => e.title === 'Sarada (Rehearsal, 2026)')?.notes, 'Rehearsal');
-  assert.equal(byKey('2026-12-10', (e) => e.title === 'Dudh Kheyechhe Myao (Rehearsal, 2026)')?.notes, 'Rehearsal (Film Service)');
+  assert.equal(byKey('2026-11-30', (e) => e.title === 'Sarada (Rehearsal)')?.notes, 'Rehearsal');
+  assert.equal(byKey('2026-12-10', (e) => e.title === 'Dudh Kheyechhe Myao (Rehearsal)')?.notes, 'Rehearsal (Film Service)');
   assert.deepEqual(
     {
       title: byKey('2026-12-13', () => true)?.title,
       venue: byKey('2026-12-13', () => true)?.venue,
       notes: byKey('2026-12-13', () => true)?.notes
     },
-    { title: 'Dudh Kheyechhe Myao (Academy, 2026)', venue: 'Academy', notes: 'Show' }
+    { title: 'Dudh Kheyechhe Myao (Academy)', venue: 'Academy', notes: 'Show' }
   );
   // Wrapped title on line after "২০-শো, তপন থিয়েটার"
   const dec20 = byKey('2026-12-20', () => true);
-  assert.equal(dec20?.title, 'Cholo Potol Tuli (Tapan Theatre, 2026)');
+  assert.equal(dec20?.title, 'Cholo Potol Tuli (Tapan Theatre)');
   assert.equal(dec20?.venue, 'Tapan Theatre');
   assert.equal(dec20?.notes, 'Show');
   assert.match(dec20?.originalText || '', /২০-শো/);
@@ -144,23 +144,23 @@ test('parseScheduleText converts Bengali WhatsApp schedules to English with note
 
   // Standalone parenthetical note merged onto 27 Dec
   const dec27 = byKey('2026-12-27', () => true);
-  assert.equal(dec27?.title, 'Dudh Kheyechhe Myao (Rehearsal, 2026)');
+  assert.equal(dec27?.title, 'Dudh Kheyechhe Myao (Rehearsal)');
   assert.equal(dec27?.notes, 'Rehearsal (to confirm with Benu)');
   assert.match(dec27?.originalText || '', /বেণুর থেকে জানতে হবে/);
 
   assert.equal(byKey('2026-12-29', () => true)?.venue, 'Sonarpur');
-  assert.equal(byKey('2026-12-29', () => true)?.title, 'Dudh Kheyechhe Myao (Sonarpur, 2026)');
-  assert.ok(byKey('2026-12-30', (e) => e.title === 'Shesh Proshno (Rehearsal, Afternoon, 2026)' && e.notes === 'Afternoon rehearsal'));
-  assert.ok(byKey('2026-12-30', (e) => e.title === 'Cholo Potol Tuli (Rehearsal, Evening, 2026)' && e.notes === 'Evening rehearsal'));
+  assert.equal(byKey('2026-12-29', () => true)?.title, 'Dudh Kheyechhe Myao (Sonarpur)');
+  assert.ok(byKey('2026-12-30', (e) => e.title === 'Shesh Proshno (Rehearsal, Afternoon)' && e.notes === 'Afternoon rehearsal'));
+  assert.ok(byKey('2026-12-30', (e) => e.title === 'Cholo Potol Tuli (Rehearsal, Evening)' && e.notes === 'Evening rehearsal'));
   assert.equal(byKey('2026-12-31', () => true)?.venue, 'Madhusudan');
-  assert.equal(byKey('2026-12-31', () => true)?.title, 'Cholo Potol Tuli (Madhusudan, 2026)');
+  assert.equal(byKey('2026-12-31', () => true)?.title, 'Cholo Potol Tuli (Madhusudan)');
 
   const jan1At15 = byKey('2027-01-01', (e) => e.start_time === '15:00');
   assert.equal(jan1At15?.venue, 'Academy');
-  assert.equal(jan1At15?.title, 'Shesh Proshno (Rehearsal, Academy, 2027)');
+  assert.equal(jan1At15?.title, 'Shesh Proshno (Rehearsal, Academy)');
   const jan1At1830 = byKey('2027-01-01', (e) => e.start_time === '18:30');
   assert.equal(jan1At1830?.venue, 'Academy');
-  assert.equal(jan1At1830?.title, 'Dudh Kheyechhe Myao (Rehearsal, Academy, 2027)');
+  assert.equal(jan1At1830?.title, 'Dudh Kheyechhe Myao (Rehearsal, Academy)');
 
   // Ensure deterministic UIDs for Bengali text as well
   const second = parseScheduleText(bengali, { now: new Date('2026-12-19T12:00:00Z') });
@@ -181,11 +181,11 @@ test('parseScheduleText handles decomposed Bengali nukta, colloquial times, and 
   assert.equal(events.length, 3);
   assert.equal(events[0].start_time, '18:30');
   assert.equal(events[0].venue, 'Panihati');
-  assert.equal(events[0].title, 'Roktokorobi (Panihati, 2027)');
+  assert.equal(events[0].title, 'Roktokorobi (Panihati)');
   assert.equal(events[1].start_time, '16:45');
   assert.equal(events[1].venue, 'Naihati');
-  assert.equal(events[1].title, 'Notir Puja (Naihati, 2027)');
-  assert.equal(events[2].title, 'Dudh Kheyechhe Myao (2027)');
+  assert.equal(events[1].title, 'Notir Puja (Naihati)');
+  assert.equal(events[2].title, 'Dudh Kheyechhe Myao');
 });
 
 test('parseScheduleText highlights unrecognized, invalid, orphan-note, and titleless lines', () => {
@@ -200,7 +200,7 @@ test('parseScheduleText highlights unrecognized, invalid, orphan-note, and title
 
   const { events, unrecognizedLines, invalidCount } = parseScheduleText(messy, { now: new Date('2026-12-19T12:00:00Z') });
   assert.equal(events.length, 1);
-  assert.equal(events[0].title, 'Dudh Kheyechhe Myao (Sonarpur, 2026)');
+  assert.equal(events[0].title, 'Dudh Kheyechhe Myao (Sonarpur)');
   assert.equal(invalidCount, unrecognizedLines.length);
   assert.equal(unrecognizedLines.length, 5);
   assert.deepEqual(
@@ -243,18 +243,18 @@ test('parseScheduleText parses comma-separated Bengali performance schedule with
   assert.deepEqual(
     events.map((e) => [e.shoot_date, e.start_time, e.title, e.venue, e.notes]),
     [
-      ['2026-12-13', '14:30', 'Dudh Kheyechhe Myao (Academy, 2026)', 'Academy', 'Show'],
-      ['2026-12-20', '18:45', 'Cholo Potol Tuli (Tapan Theatre, 2026)', 'Tapan Theatre', 'invited show'],
-      ['2026-12-29', '18:30', 'Dudh Kheyechhe Myao (Sonarpur, 2026)', 'Sonarpur', 'invited show'],
-      ['2026-12-31', '18:30', 'Cholo Potol Tuli (Madhusudan, 2026)', 'Madhusudan', 'Show'],
-      ['2027-01-01', '15:00', 'Shesh Proshno (Academy, 2027)', 'Academy', null],
-      ['2027-01-01', '18:30', 'Dudh Kheyechhe Myao (Academy, 2027)', 'Academy', null],
-      ['2027-01-10', '18:30', 'Cholo Potol Tuli (Patuli, 2027)', 'Patuli', 'invited show'],
-      ['2027-01-11', '18:30', 'Dudh Kheyechhe Myao (Barrackpore, 2027)', 'Barrackpore', 'invited show'],
-      ['2027-01-13', '18:30', 'Cholo Potol Tuli (Baidyabati, 2027)', 'Baidyabati', 'invited show'],
-      ['2027-01-17', '18:30', 'Dudh Kheyechhe Myao (Birati, 2027)', 'Birati', 'invited show'],
-      ['2027-01-23', '18:30', 'Cholo Potol Tuli (Tapan Theatre, 2027)', 'Tapan Theatre', 'Show'],
-      ['2027-04-13', '18:30', 'Dudh Kheyechhe Myao (Behala Sarat Sadan, 2027)', 'Behala Sarat Sadan', 'invited show']
+      ['2026-12-13', '14:30', 'Dudh Kheyechhe Myao (Academy)', 'Academy', 'Show'],
+      ['2026-12-20', '18:45', 'Cholo Potol Tuli (Tapan Theatre)', 'Tapan Theatre', 'invited show'],
+      ['2026-12-29', '18:30', 'Dudh Kheyechhe Myao (Sonarpur)', 'Sonarpur', 'invited show'],
+      ['2026-12-31', '18:30', 'Cholo Potol Tuli (Madhusudan)', 'Madhusudan', 'Show'],
+      ['2027-01-01', '15:00', 'Shesh Proshno (Academy)', 'Academy', null],
+      ['2027-01-01', '18:30', 'Dudh Kheyechhe Myao (Academy)', 'Academy', null],
+      ['2027-01-10', '18:30', 'Cholo Potol Tuli (Patuli)', 'Patuli', 'invited show'],
+      ['2027-01-11', '18:30', 'Dudh Kheyechhe Myao (Barrackpore)', 'Barrackpore', 'invited show'],
+      ['2027-01-13', '18:30', 'Cholo Potol Tuli (Baidyabati)', 'Baidyabati', 'invited show'],
+      ['2027-01-17', '18:30', 'Dudh Kheyechhe Myao (Birati)', 'Birati', 'invited show'],
+      ['2027-01-23', '18:30', 'Cholo Potol Tuli (Tapan Theatre)', 'Tapan Theatre', 'Show'],
+      ['2027-04-13', '18:30', 'Dudh Kheyechhe Myao (Behala Sarat Sadan)', 'Behala Sarat Sadan', 'invited show']
     ]
   );
 });
@@ -276,13 +276,13 @@ test('parseScheduleText parses space-separated date and title entries without da
   assert.deepEqual(
     events.map((e) => [e.shoot_date, e.title]),
     [
-      ['2027-01-01', 'deb (2027)'],
-      ['2027-01-01', 'Deb (2027)'],
-      ['2027-01-01', 'rehearsal (2027)'],
-      ['2027-01-02', 'Evening Shoot (2027)'],
-      ['2027-01-03', 'Rehearsal Call (2027)'],
-      ['2027-01-04', 'Patuli Show (2027)'],
-      ['2027-01-05', 'Studio (2027)']
+      ['2027-01-01', 'deb'],
+      ['2027-01-01', 'Deb'],
+      ['2027-01-01', 'rehearsal'],
+      ['2027-01-02', 'Evening Shoot'],
+      ['2027-01-03', 'Rehearsal Call'],
+      ['2027-01-04', 'Patuli Show'],
+      ['2027-01-05', 'Studio']
     ]
   );
 
@@ -310,14 +310,14 @@ test('parseScheduleText parses tight day-month tokens (1jan 2027) and trailing d
   assert.deepEqual(
     events.map((e) => [e.shoot_date, e.title]),
     [
-      ['2026-12-25', 'Winter Play (2026)'],
-      ['2027-01-01', 'Deb show (2027)'],
-      ['2027-01-02', 'Deb show (2027)'],
-      ['2027-01-03', 'Deb show (2027)'],
-      ['2027-01-04', 'Deb show (2027)'],
-      ['2027-01-05', 'Deb show (2027)'],
-      ['2027-01-06', 'Rehearsal (2027)'],
-      ['2027-01-07', 'Evening Shoot (2027)']
+      ['2026-12-25', 'Winter Play'],
+      ['2027-01-01', 'Deb show'],
+      ['2027-01-02', 'Deb show'],
+      ['2027-01-03', 'Deb show'],
+      ['2027-01-04', 'Deb show'],
+      ['2027-01-05', 'Deb show'],
+      ['2027-01-06', 'Rehearsal'],
+      ['2027-01-07', 'Evening Shoot']
     ]
   );
 });

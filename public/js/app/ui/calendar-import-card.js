@@ -637,7 +637,11 @@ export class CalendarImportCard {
 
   #effectiveEvent(baseEvent) {
     const override = this.edits.get(baseEvent.uid);
-    if (!override) return { ...baseEvent, coordinator: '', fee: '', status: 'planned' };
+    if (!override) {
+      // the parsed payment (a price written on the line) must reach the row —
+      // blanking it here is why 31/01 djdj 7000 showed no amount
+      return { ...baseEvent, coordinator: '', status: baseEvent.status || 'planned' };
+    }
     return {
       ...baseEvent,
       ...override
