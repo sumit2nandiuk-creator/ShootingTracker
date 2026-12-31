@@ -30,7 +30,8 @@ that adds a shoot from anywhere.
   it is not refused: after verifying the token the app asks for a one-time **consent** (three short terms),
   and confirming it creates the account as a **member** and starts the session. Deactivated accounts are
   still refused and cannot re-activate themselves.
-- **Paste a message** — the Profile tab's *Paste a message* box understands a forwarded WhatsApp text in
+- **Paste a message** — the **+** popup opens with a paste box above the Income / Expense choices (the
+  Profile tab has the same box), and it understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable
   description, date and amount, each entry has the usual inline editor, and nothing is saved until you

@@ -341,12 +341,25 @@ export class CalendarImportCard {
   }
 
   async previewText() {
+    return this.previewRawText($('#cal-import-text')?.value || '');
+  }
+
+  /**
+   * Preview a message that was pasted somewhere other than the Profile card
+   * (the + button's chooser). The text is mirrored into the Profile textarea so
+   * it is still there when the popup closes.
+   *
+   * @param {string} rawText
+   */
+  async previewRawText(rawText) {
     if (this.busy) return;
-    const raw = ($('#cal-import-text')?.value || '').trim();
+    const raw = String(rawText ?? '').trim();
     if (!raw) {
       this.#notifyError('Paste your WhatsApp or text schedule message first.');
       return;
     }
+    const field = $('#cal-import-text');
+    if (field) field.value = raw;
     const range = $('#cal-import-range')?.value || 'recent30';
     const fromDate = CalendarImportCard.fromDateForRange(range);
     this.#setBusy(true);
