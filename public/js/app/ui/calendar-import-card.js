@@ -50,6 +50,25 @@ export class CalendarImportCard {
     $('#cal-import-expense-list')?.addEventListener('change', (event) => {
       if (event.target && event.target.classList.contains('cal-exp-check')) this.#syncExpenseButton();
     });
+    // an expense row can sit in its own block or straight in the list
+    for (const selector of ['#cal-import-expense-list', '#cal-import-list']) {
+      const host = $(selector);
+      host?.addEventListener('click', (event) => {
+        const editBtn = event.target && event.target.closest ? event.target.closest('[data-exp-edit]') : null;
+        if (!editBtn) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.#toggleExpensePanel(editBtn);
+      });
+      host?.addEventListener('input', (event) => {
+        const target = event.target;
+        if (target && target.dataset && target.dataset.expField) this.#syncExpenseRow(target);
+      });
+      host?.addEventListener('change', (event) => {
+        const target = event.target;
+        if (target && target.dataset && target.dataset.expField) this.#syncExpenseRow(target);
+      });
+    }
     const listEl = $('#cal-import-list');
     listEl?.addEventListener('click', (event) => {
       const toggleBtn = event.target && event.target.closest ? event.target.closest('[data-edit-toggle]') : null;
@@ -66,6 +85,12 @@ export class CalendarImportCard {
       const target = event.target;
       if (!target) return;
       if (target.type === 'checkbox' && target.classList.contains('cal-import-check')) {
+        this.#syncApplyCount();
+        return;
+      }
+      // expenses-only rows live in this list too
+      if (target.type === 'checkbox' && target.classList.contains('cal-exp-check')) {
+        this.#syncExpenseButton();
         this.#syncApplyCount();
         return;
       }
@@ -777,27 +802,71 @@ export class CalendarImportCard {
    * @param {object} expense parsed expense (uid, details, expense_date, amount, warnings, raw)
    * @returns {string} HTML
    */
+  /**
+   * An expense row looks like an entry row: tick, name, a badge and an Edit
+   * button, then one muted line with the date and the amount. The editable
+   * fields live in a panel that Edit opens.
+   */
   static expenseRowHtml(expense) {
     const warnings = Array.isArray(expense.warnings) ? expense.warnings.filter(Boolean) : [];
-    const noteParts = [warnings.join(' · '), expense.raw && expense.raw !== expense.details ? `from: ${expense.raw}` : '']
-      .filter(Boolean)
-      .map((part) => escapeHtml(part));
-    return `<div class="cal-import-exp-row" data-exp-uid="${escapeHtml(expense.uid)}">
-      <input type="checkbox" class="cal-exp-check" data-exp-uid="${escapeHtml(expense.uid)}" checked
-             aria-label="Include expense ${escapeHtml(expense.details)}" />
-      <div class="cal-exp-body">
-        <div class="cal-exp-line">
-          <input class="cal-exp-details" type="text" data-exp-field="details" value="${escapeHtml(expense.details)}"
-                 placeholder="What was it for?" aria-label="Expense details" />
-          <input class="cal-exp-amount" type="number" min="0.01" step="0.01" inputmode="decimal" data-exp-field="amount"
-                 value="${escapeHtml(String(expense.amount ?? ''))}" aria-label="Expense amount in rupees" />
+    const assumedToday = Boolean(expense.assumedToday) || warnings.some((warning) => /using today/i.test(warning));
+    const notes = [
+      ...warnings.filter((warning) => !/using today/i.test(warning)),
+      expense.raw && expense.raw !== expense.details ? `from: ${expense.raw}` : ''
+    ].filter(Boolean);
+    const uid = escapeHtml(expense.uid);
+    const details = escapeHtml(expense.details || '');
+    const amount = expense.amount === undefined || expense.amount === null ? '' : String(expense.amount);
+    const amountLabel = Number(expense.amount) > 0 ? formatMoney(Number(expense.amount)) : '';
+    return `<div class="cal-import-row cal-import-exp-row" data-exp-uid="${uid}">
+      <div class="cal-import-row-main">
+        <label class="pdf-check">
+          <input type="checkbox" class="cal-exp-check" data-exp-uid="${uid}" checked aria-label="Include expense ${details}" />
+        </label>
+        <div class="cal-import-row-body">
+          <div class="cal-import-row-top">
+            <b data-exp-title>${details || 'Expense'}</b>
+            <span class="cal-import-row-badges">
+              <span class="cal-import-badge new" data-exp-badge>New</span>
+              <button type="button" class="cal-import-edit-btn" data-exp-edit aria-expanded="false">Edit</button>
+            </span>
+          </div>
+          <div class="cal-import-row-meta">
+            <span class="muted small" data-exp-when>${escapeHtml(CalendarImportCard.expenseDateLabel(expense.expense_date))}</span>
+            ${assumedToday ? '<span class="cal-exp-today" data-exp-today>today</span>' : ''}
+            <span class="cal-import-fee-pill" data-exp-pill title="Amount" ${amountLabel ? '' : 'hidden'}>${amountLabel}</span>
+          </div>
+          <span class="cal-import-item-note" data-exp-note ${notes.length ? '' : 'hidden'}>${escapeHtml(notes.join(' · '))}</span>
         </div>
-        <div class="cal-exp-meta">
-          <input class="cal-exp-date" type="date" data-exp-field="expense_date" value="${escapeHtml(expense.expense_date)}" aria-label="Expense date" />
-          ${noteParts.length ? `<span class="cal-exp-note" title="${escapeHtml(noteParts.join(' · '))}">${noteParts.join(' · ')}</span>` : ''}
+      </div>
+      <div class="cal-import-edit-panel" data-exp-panel hidden>
+        <div class="form-grid cal-import-edit-form">
+          <div class="field span-2">
+            <label>Details *</label>
+            <input type="text" data-exp-field="details" value="${details}" placeholder="What was it for?" maxlength="240" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>Date *</label>
+            <input type="date" data-exp-field="expense_date" value="${escapeHtml(expense.expense_date || '')}" />
+          </div>
+          <div class="field">
+            <label>Amount (₹) *</label>
+            <input type="number" min="0.01" step="0.01" inputmode="decimal" data-exp-field="amount" value="${escapeHtml(amount)}" placeholder="0" />
+          </div>
+        </div>
+        <div class="cal-import-edit-foot">
+          <button type="button" class="btn btn-primary" data-exp-edit>Done</button>
         </div>
       </div>
     </div>`;
+  }
+
+  /** "2026-12-31" -> "31 Dec 2026" for the row's muted line. */
+  static expenseDateLabel(ymd) {
+    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   }
 
   #renderExpenses(expenses) {
@@ -825,6 +894,47 @@ export class CalendarImportCard {
     const rows = this.#checkedExpenseRows();
     button.disabled = rows.length === 0 || this.busy;
     button.textContent = rows.length ? `Add ${rows.length} Expense${rows.length === 1 ? '' : 's'}` : 'Add Expenses';
+  }
+
+  /** Open or close the editable fields of one expense row. */
+  #toggleExpensePanel(button) {
+    const row = button.closest('.cal-import-exp-row');
+    if (!row) return;
+    const panel = row.querySelector('[data-exp-panel]');
+    if (!panel) return;
+    const open = panel.hidden;
+    panel.hidden = !open;
+    row.querySelectorAll('[data-exp-edit]').forEach((el) => {
+      el.setAttribute('aria-expanded', String(open));
+      if (el.classList.contains('cal-import-edit-btn')) el.textContent = open ? 'Done' : 'Edit';
+    });
+    if (open) {
+      const first = panel.querySelector('[data-exp-field]');
+      first?.focus?.();
+    }
+  }
+
+  /** Keep the row's summary line in step with what is typed in its panel. */
+  #syncExpenseRow(input) {
+    const row = input.closest('.cal-import-exp-row');
+    if (!row) return;
+    const read = (field) => {
+      const el = row.querySelector(`[data-exp-field="${field}"]`);
+      return el ? String(el.value ?? '') : '';
+    };
+    const title = row.querySelector('[data-exp-title]');
+    if (title) title.textContent = read('details').trim() || 'Expense';
+    const when = row.querySelector('[data-exp-when]');
+    if (when) when.textContent = CalendarImportCard.expenseDateLabel(read('expense_date'));
+    const pill = row.querySelector('[data-exp-pill]');
+    if (pill) {
+      const amount = Number(read('amount'));
+      const ok = Number.isFinite(amount) && amount > 0;
+      pill.textContent = ok ? formatMoney(amount) : '';
+      pill.hidden = !ok;
+    }
+    this.#syncExpenseButton();
+    this.#syncApplyCount();
   }
 
   #checkedExpenseRows() {

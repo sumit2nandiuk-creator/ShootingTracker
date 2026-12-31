@@ -37,7 +37,9 @@ that adds a shoot from anywhere.
   title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable
-  description, date and amount, each entry's **Edit** panel carries the same fields as the New Entry
+  description, date and amount behind an **Edit** button (the row itself reads like an entry row: tick,
+  name, the amount as a red pill and one muted line with the date), each entry's **Edit** panel carries
+  the same fields as the New Entry
   form (Title, Date, Expected Income, Coordinator from the account's own list, Status, and the rest
   under **More Details**), and nothing is saved until you confirm: a veil with a spinner covers the whole popup while the server writes (the rows keep their
   ticks), then a green tick, and the sheet leaves — for Home when everything went in, or straight back
