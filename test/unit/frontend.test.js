@@ -3649,6 +3649,11 @@ test('the preview keeps to the box it came from and says so', async () => {
     assert.equal(sent[1].mode, 'expenses');
     assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Expenses');
     assert.match(els['#cal-import-list'].innerHTML, /No expenses found/);
+    assert.match(
+      els['#cal-import-summary'].textContent,
+      /Nothing readable as an expense/,
+      'the summary says outright that nothing could be added'
+    );
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;

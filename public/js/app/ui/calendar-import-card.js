@@ -448,7 +448,15 @@ export class CalendarImportCard {
       }
       if (counts.expenses) notes.push(`${counts.expenses} expense${counts.expenses === 1 ? '' : 's'} found`);
       if (counts.filteredOld) notes.push(`${counts.filteredOld} older hidden`);
-      summaryEl.textContent = notes.length ? notes.join(' · ') : 'No events found in this calendar.';
+      if (!notes.length) {
+        // say plainly that nothing could be added, rather than staying silent
+        notes.push(
+          this.previewState?.mode === 'expenses'
+            ? 'Nothing readable as an expense — each line needs a name and a price'
+            : 'No events found in this calendar'
+        );
+      }
+      summaryEl.textContent = notes.join(' · ');
     }
 
     this.#renderUnparsed(unrecognizedLines);
