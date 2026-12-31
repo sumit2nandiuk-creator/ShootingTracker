@@ -4874,3 +4874,21 @@ test('Edit opens an expense row\'s fields and the summary follows what is typed'
     else delete globalThis.document;
   }
 });
+
+test('the "viewing as" banner is one slim line: whose data, and the way back', () => {
+  const fs = require('node:fs');
+  const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'js', 'app', 'main.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+
+  assert.match(js, /Viewing \$\{escapeHtml\(name\)\}'s data</, 'the banner names the account and nothing more');
+  assert.doesNotMatch(js, /new shoots and edits are saved to/, 'the long explanation is gone');
+  assert.doesNotMatch(js, /saved to \$\{name\}'s account/, 'and its second clause with it');
+
+  const text = css.slice(css.indexOf('.viewing-banner-text {'), css.indexOf('.viewing-banner-text {') + 400);
+  assert.match(text, /white-space:\s*nowrap/, 'a long name is elided, not wrapped onto three lines');
+  assert.match(text, /text-overflow:\s*ellipsis/);
+  const banner = css.slice(css.indexOf('.viewing-banner {'), css.indexOf('.viewing-banner {') + 320);
+  assert.match(banner, /justify-content:\s*space-between/);
+  assert.match(banner, /padding:\s*5px 14px/, 'compact padding');
+  assert.match(banner, /min-height:\s*34px/);
+});
