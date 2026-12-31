@@ -42,6 +42,16 @@ const RULES = {
     porosh: 2, poroshu: 2, 'পরশু': 2
   },
 
+  /** "Kfc - 154", "Auto-15": a short name, a dash, a price. */
+  nameAmount: /^[^\d\n]{2,40}?\s*[-–—:]\s*(?:₹|৳|rs\.?)?\s*\d[\d,]*(?:\.\d{1,2})?\s*(?:\/-)?$/i,
+
+  /** "December 2026" on its own is a section heading, not a price. */
+  monthHeading: /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+20\d{2}$/i,
+
+  /** "Expenses today", "Expense list:", "খরচ আজ" — a title that also dates the list. */
+  expenseHeading:
+    /^(?:expenses?|expense\s+list|spendings?|khoroch|khoroch\s+list|kharcha|kharoch|খরচ|খরচের\s+তালিকা)(?:\s+(?:list|for|of|on|today|yesterday|tomorrow|aj|kal|gotokal|আজ|গতকাল|কাল))?(?:\s*:)?$/i,
+
   /** Whole lines that are chatter or arithmetic, never expenses. */
   ignoreLine:
     /^(?:(?:hi|hii|hello|hey|ok|okay|thanks|thank you|thx|good morning|good night|namaskar|নমস্কার|ধন্যবাদ|ওকে)\b[\s!.,-]*(?:all|everyone|guys|team|friends)?[\s!.,-]*)$/i,
@@ -76,12 +86,13 @@ function parseMessage(rawText, { now = new Date() } = {}) {
     throw error;
   }
 
-  const expenses = [];
-  const scheduleLines = []; // { lineNumber, text } still belonging to the schedule parser
-  const unknownReasons = new Map(); // line text → this parser's kinder reason
   const ignoredLines = [];
+  const rows = []; // one decision per line, kept in message order
   let sawBengali = false;
+  let headingDate = null;
 
+  // Pass 1 — read every line on its own, and pick up a heading such as
+  // "Expenses today" (which both names the list and dates it).
   rawLines.forEach((rawLine, index) => {
     const lineNumber = index + 1;
     const original = String(rawLine || '').trim();
@@ -90,28 +101,51 @@ function parseMessage(rawText, { now = new Date() } = {}) {
 
     const stripped = stripBullet(original);
     const normalized = normalizeLine(stripped);
+    if (!normalized) return;
 
-    if (RULES.ignoreLine.test(normalized) || !normalized) {
-      ignoredLines.push(stripped);
-      return;
-    }
-    if (RULES.totalLine.test(normalized)) {
+    if (RULES.ignoreLine.test(normalized) || RULES.totalLine.test(normalized)) {
       ignoredLines.push(stripped);
       return;
     }
 
-    const classified = classifyLine(normalized, { now, raw: stripped });
+    if (!headingDate && RULES.expenseHeading.test(normalized)) {
+      const heading = findDate(normalized, { now });
+      if (heading.ymd) headingDate = heading.ymd;
+      ignoredLines.push(stripped);
+      return;
+    }
+
+    const classified = classifyLine(normalized, { now, raw: stripped, defaultDate: headingDate });
+    rows.push({ lineNumber, original, stripped, normalized, classified });
+  });
+
+  // Pass 2 — a message that is clearly a list of expenses may contain a line
+  // like "Commission 2400" that carries no expense keyword of its own. Once at
+  // least one expense is certain, those plain "something + amount" lines join
+  // it instead of being flagged.
+  const hasCertainExpense = rows.some((row) => row.classified.kind === 'expense');
+  const expenses = [];
+  const scheduleLines = [];
+  const unknownReasons = new Map();
+
+  for (const row of rows) {
+    const { classified, stripped, lineNumber } = row;
     if (classified.kind === 'expense') {
       expenses.push(buildExpense(classified, { stripped, lineNumber, now }));
-      return;
+      continue;
+    }
+    if (hasCertainExpense && isRescuableExpense(row)) {
+      const rescued = classifyLine(row.normalized, { now, raw: stripped, defaultDate: headingDate, forceExpense: true });
+      expenses.push(buildExpense(rescued, { stripped, lineNumber, now }));
+      continue;
     }
     if (classified.kind === 'unknown' && classified.reason) {
       // Still handed to the schedule parser: a line like "21 — Shesh Proshno"
       // belongs to the section above it and only looks amount-ish on its own.
       unknownReasons.set(stripped, classified.reason);
     }
-    scheduleLines.push({ lineNumber, text: stripLeadingPayment(original, stripped) });
-  });
+    scheduleLines.push({ lineNumber, text: stripLeadingPayment(row.original, stripped) });
+  }
 
   const scheduleText = scheduleLines.map((line) => line.text).join('\n');
   let schedule = { events: [], unrecognizedLines: [], sourceLanguage: 'en', cancelledCount: 0, selfSkippedCount: 0, invalidCount: 0 };
@@ -133,29 +167,44 @@ function parseMessage(rawText, { now = new Date() } = {}) {
         reason: unknownReasons.get(line.text) || scheduleError.message || 'No recognizable date found'
       }))
     : (schedule.unrecognizedLines || []).map((entry) => {
-    const position = Number(entry.lineNumber) - 1;
-    const source = scheduleLines[position];
-    const text = source ? source.text : entry.text;
-    const kinder = unknownReasons.get(String(entry.text || '').trim()) || unknownReasons.get(text);
-    return {
-      lineNumber: source ? source.lineNumber : entry.lineNumber,
-      text,
-      reason: kinder || entry.reason
-    };
-  });
-
-  const sourceLanguage = sawBengali ? 'bn' : 'en';
+        const position = Number(entry.lineNumber) - 1;
+        const source = scheduleLines[position];
+        const text = source ? source.text : entry.text;
+        const kinder = unknownReasons.get(String(entry.text || '').trim()) || unknownReasons.get(text);
+        return {
+          lineNumber: source ? source.lineNumber : entry.lineNumber,
+          text,
+          reason: kinder || entry.reason
+        };
+      });
 
   return {
     events: schedule.events || [],
     expenses,
     unrecognizedLines: renumbered.sort((a, b) => a.lineNumber - b.lineNumber),
     ignoredLines,
-    sourceLanguage,
+    sourceLanguage: sawBengali ? 'bn' : 'en',
     cancelledCount: schedule.cancelledCount || 0,
     selfSkippedCount: schedule.selfSkippedCount || 0,
     invalidCount: schedule.invalidCount || 0
   };
+}
+
+/**
+ * Could this flagged line actually be one more expense in an expense list?
+ * Requires a name, an amount, and none of the things that mean "a show".
+ */
+function isRescuableExpense(row) {
+  const { normalized, classified } = row;
+  if (!classified.amount) return false;
+  if (classified.date) return false;
+  if (!/^[a-z\u0980-\u09FF]/i.test(normalized)) return false; // a name first, not "21 — Title"
+  if (!/[a-z\u0980-\u09FF]{2,}/i.test(normalized)) return false;
+  if (RULES.incomeWords.test(normalized)) return false;
+  if (RULES.timeOfDay.test(normalized)) return false;
+  if (RULES.expenseHeading.test(normalized)) return false;
+  if (RULES.monthHeading.test(normalized)) return false;
+  return true;
 }
 
 /**
@@ -166,7 +215,7 @@ function parseMessage(rawText, { now = new Date() } = {}) {
  * @param {{ now?: Date }} [options]
  * @returns {{ kind: 'expense'|'schedule'|'unknown', date: string|null, relativeLabel: string|null, amount: number|null, details: string, warnings: string[], reason?: string }}
  */
-function classifyLine(normalized, { now = new Date(), raw = '' } = {}) {
+function classifyLine(normalized, { now = new Date(), raw = '', defaultDate = null, forceExpense = false } = {}) {
   // Match the vocabulary against the line as typed *and* as normalized: a
   // Bengali "খরচ" is a keyword before transliteration turns it into "Khoroch".
   const both = raw && raw !== normalized ? `${normalized}\n${raw}` : normalized;
@@ -182,17 +231,47 @@ function classifyLine(normalized, { now = new Date(), raw = '' } = {}) {
   if (hasIncomeWord && (date.ymd || hasTime)) return { kind: 'schedule' };
 
   const detailSource = raw && containsBengali(raw) ? raw : normalized;
+  const dated = date.ymd || defaultDate || null;
+  const fromHeading = Boolean(!date.ymd && defaultDate);
+
+  if (forceExpense) {
+    return {
+      kind: 'expense',
+      date: dated,
+      relativeLabel: date.label,
+      amount: amount.value,
+      amountText: amount.text,
+      details: cleanDetails(detailSource, { date, amount }),
+      warnings: []
+    };
+  }
+
+  if (RULES.monthHeading.test(normalized)) return { kind: 'schedule' };
+
+  // "Kfc - 154", "Auto-15", "Rishkaw-30": a name and a price with no show words
+  // is an expense, whatever the name happens to be.
+  if (!hasIncomeWord && !hasTime && RULES.nameAmount.test(normalized) && amount.value) {
+    return {
+      kind: 'expense',
+      date: dated,
+      relativeLabel: date.label,
+      amount: amount.value,
+      amountText: amount.text,
+      details: cleanDetails(detailSource, { date, amount }),
+      warnings: []
+    };
+  }
 
   if (hasExpenseWord) {
     if (!amount.value) {
       return { kind: 'unknown', reason: 'Looks like an expense but no amount was found', date: date.ymd, amount: null, details: '', warnings: [] };
     }
-    return expenseResult(normalized, detailSource, date, amount, { hasIncomeWord });
+    return expenseResult(normalized, detailSource, { ...date, ymd: dated, fromHeading }, amount, { hasIncomeWord });
   }
 
   if (hasTime) return { kind: 'schedule' };
   if (date.ymd && amount.value) return { kind: 'schedule' };
-  if (hasCurrency && amount.value) return expenseResult(normalized, detailSource, date, amount, { hasIncomeWord });
+  if (hasCurrency && amount.value) return expenseResult(normalized, detailSource, { ...date, ymd: dated, fromHeading }, amount, { hasIncomeWord });
   if (date.ymd) return { kind: 'schedule' };
   if (amount.value) {
     return { kind: 'unknown', reason: 'Just an amount — add what it was for', date: null, amount: amount.value, details: '', warnings: [] };
@@ -205,6 +284,7 @@ function expenseResult(normalized, detailSource, date, amount, { hasIncomeWord }
   return {
     kind: 'expense',
     date: date.ymd,
+    fromHeading: Boolean(date.fromHeading),
     relativeLabel: date.label,
     amount: amount.value,
     amountText: amount.text,
@@ -353,7 +433,7 @@ function cleanDetails(line, { date = {}, amount = {} } = {}) {
 }
 
 function buildExpense(classified, { stripped, lineNumber, now = new Date() }) {
-  const assumedToday = !classified.date;
+  const assumedToday = !classified.date && !classified.fromHeading;
   const warnings = [...(classified.warnings || [])];
   if (assumedToday) warnings.push('no date in the message — using today');
   return {
