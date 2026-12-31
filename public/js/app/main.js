@@ -7,7 +7,7 @@
  * report to the `actions` mediator defined here.
  */
 
-import { $, $$ } from './core/dom.js';
+import { $, $$, clearField } from './core/dom.js';
 import { Store } from './core/store.js';
 import { ThemeController } from './core/theme.js';
 import { ApiClient } from './data/api-client.js';
@@ -363,6 +363,10 @@ class Application {
     this.store.update({ view, shootsFiltersOpen: view === 'shoots' && Boolean(filters) });
     $$('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.view === view));
     $$('.view').forEach((section) => section.classList.toggle('hidden', section.id !== `view-${view}`));
+
+    // a pasted message belongs to the Profile tab it was typed in: leaving the
+    // tab leaves it behind
+    clearField('#cal-import-text', { keep: view === 'profile' });
 
     // every month group open only when a tile asked for a specific slice
     this.shoots.setExpandAll(Boolean(filters));

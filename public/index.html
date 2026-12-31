@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Financial Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=77" />
+  <link rel="stylesheet" href="css/app.css?v=78" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -512,10 +512,19 @@
         </button>
       </div>
       <div class="choose-entry-paste">
-        <label class="choose-entry-paste-label" for="choose-entry-text">Paste a message</label>
-        <textarea id="choose-entry-text" class="choose-entry-textarea" rows="3" spellcheck="false"></textarea>
-        <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-text-preview">
-          Read pasted message
+        <label class="choose-entry-paste-label" for="choose-entry-shoot-text">Shooting entry</label>
+        <textarea id="choose-entry-shoot-text" class="choose-entry-textarea" rows="3" spellcheck="false"
+          placeholder="29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;5 Jan 2027 — Academy, 7 pm — Shesh Proshno"></textarea>
+        <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-shoot-text-preview" data-paste-kind="shoot">
+          Read shooting entry
+        </button>
+      </div>
+      <div class="choose-entry-paste">
+        <label class="choose-entry-paste-label" for="choose-entry-expense-text">Expense</label>
+        <textarea id="choose-entry-expense-text" class="choose-entry-textarea" rows="3" spellcheck="false"
+          placeholder="Rishkaw-30&#10;Cha badam -20&#10;spent 450 lights"></textarea>
+        <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-expense-text-preview" data-paste-kind="expense">
+          Read expenses
         </button>
       </div>
       <div class="choose-entry-divider"><span>or add one at a time</span></div>
@@ -683,6 +692,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=85"></script>
+  <script type="module" src="js/app/main.js?v=86"></script>
 </body>
 </html>

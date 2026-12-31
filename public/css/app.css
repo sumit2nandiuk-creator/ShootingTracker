@@ -2092,8 +2092,10 @@ body.tour-open { overflow: hidden; }
 /* The + button's income / expense chooser. */
 .choose-entry-note { margin: 0; padding: 10px 18px 0; }
 
-/* Paste-a-message box above the income / expense options. */
+/* Two paste boxes above the income / expense options: one for a shooting
+   schedule, one for expenses. */
 .choose-entry-paste { padding: 14px 18px 0; }
+.choose-entry-paste + .choose-entry-paste { padding-top: 10px; }
 .choose-entry-paste-label {
   display: block;
   margin-bottom: 6px;
@@ -2104,7 +2106,7 @@ body.tour-open { overflow: hidden; }
 }
 .choose-entry-textarea {
   width: 100%;
-  min-height: 78px;
+  min-height: 72px;
   max-height: 40vh;
   resize: vertical;
   padding: 10px 12px;
@@ -2121,6 +2123,9 @@ body.tour-open { overflow: hidden; }
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
+/* the example text is a hint: it leaves the moment the box is touched */
+.choose-entry-textarea:focus::placeholder { color: transparent; }
+.choose-entry-textarea::placeholder { line-height: 1.5; }
 .choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 10px; }
 
 /* Reading a pasted message / calendar: the sheet opens with a spinner */

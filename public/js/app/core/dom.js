@@ -24,3 +24,17 @@ export function on(root, selector, event, handler) {
 export function setHidden(element, hidden) {
   if (element) element.hidden = hidden;
 }
+
+/**
+ * Empty a text field, unless the caller asked to keep it.
+ *
+ * Used for the Profile paste box: a half-typed or half-read message belongs to
+ * the tab it was typed in, so leaving the tab clears it.
+ */
+export function clearField(selector, { keep = false } = {}) {
+  if (keep) return false;
+  const element = $(selector);
+  if (!element || typeof element.value !== 'string' || !element.value) return false;
+  element.value = '';
+  return true;
+}

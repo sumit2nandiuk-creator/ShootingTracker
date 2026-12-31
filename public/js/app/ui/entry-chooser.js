@@ -5,9 +5,9 @@ import { closeOverlay, onOverlayClose, openOverlay } from '../core/motion.js';
  * The + button now asks what kind of entry to add: an income/shoot entry or a
  * simple expense. Both destinations are one tap away from the chooser.
  *
- * The same popup also takes a pasted message (a whole expense list, a schedule,
- * or both) and hands it to the import preview — so a chat message can be logged
- * without going to Profile first.
+ * Above those choices sit two paste boxes — one for a shooting schedule, one
+ * for expenses — so a chat message can be logged without going to Profile
+ * first.
  *
  * Whatever it opens comes back to it: dismiss the income form, the expense form
  * or the preview, and this popup is waiting underneath.
@@ -16,8 +16,10 @@ export class EntryChooser {
   constructor({ actions }) {
     this.actions = actions;
     this.modal = $('#choose-entry-modal');
-    this.text = $('#choose-entry-text');
-    this.pasteButton = $('#btn-choose-text-preview');
+    this.fields = {
+      shoot: $('#choose-entry-shoot-text'),
+      expense: $('#choose-entry-expense-text')
+    };
   }
 
   mount() {
@@ -26,7 +28,9 @@ export class EntryChooser {
     );
     $('#btn-choose-income')?.addEventListener('click', () => this.chooseIncome());
     $('#btn-choose-expense')?.addEventListener('click', () => this.chooseExpense());
-    this.pasteButton?.addEventListener('click', () => this.previewPasted());
+    $$('#choose-entry-modal [data-paste-kind]').forEach((button) =>
+      button.addEventListener('click', () => this.previewPasted(button.dataset.pasteKind))
+    );
     $$('#choose-entry-modal [data-close]').forEach((button) =>
       button.addEventListener('click', () => this.close())
     );
@@ -35,8 +39,9 @@ export class EntryChooser {
     });
   }
 
-  pastedText() {
-    return String(this.text?.value || '').trim();
+  /** The text sitting in one of the two boxes. */
+  pastedText(kind = 'shoot') {
+    return String(this.fields[kind]?.value || '').trim();
   }
 
   /** Come back to this popup once `element` is dismissed. */
@@ -57,18 +62,22 @@ export class EntryChooser {
   }
 
   /**
-   * Hand the pasted message to the import preview, which opens over this popup.
+   * Hand a pasted message to the import preview, which opens over this popup.
    *
-   * The button is always live — its colour says so — and an empty tap asks for
-   * the text instead of doing nothing at all.
+   * The buttons are always live — their colour says so — and an empty tap asks
+   * for the text instead of doing nothing at all.
+   *
+   * @param {'shoot'|'expense'} kind which of the two boxes to read
    */
-  previewPasted() {
-    const raw = this.pastedText();
+  previewPasted(kind = 'shoot') {
+    const field = this.fields[kind] || this.fields.shoot;
+    const raw = String(field?.value || '').trim();
     if (!raw) {
       // no autofocus: on a phone the keyboard would cover the Income / Expense
       // buttons that are the whole point of this popup
       if (this.actions && typeof this.actions.notifyError === 'function') {
-        this.actions.notifyError('Paste a message first, or tap Income / Expense below.');
+        const what = kind === 'expense' ? 'an expense' : 'a shooting entry';
+        this.actions.notifyError(`Paste ${what} first, or tap Income / Expense below.`);
       }
       return;
     }
@@ -79,10 +88,10 @@ export class EntryChooser {
     // read leaves the text there to try again
     if (pending && typeof pending.then === 'function') {
       pending.then((ok) => {
-        if (ok && this.text) this.text.value = '';
+        if (ok && field) field.value = '';
       });
-    } else if (this.text) {
-      this.text.value = '';
+    } else if (field) {
+      field.value = '';
     }
   }
 
