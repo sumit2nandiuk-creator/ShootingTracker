@@ -2724,14 +2724,18 @@ test('EntryChooser hands a pasted message to the preview and stays out of the wa
     elements['#choose-entry-expense-text'].value = 'Rishkaw-30';
     chooser.previewPasted('shoot');
     assert.deepEqual(previews, ['29 Dec 2026 — Sonarpur — Show']);
-    assert.equal(elements['#choose-entry-shoot-text'].value, '', 'the box that was read is emptied');
+    assert.equal(
+      elements['#choose-entry-shoot-text'].value,
+      '29 Dec 2026 — Sonarpur — Show',
+      'the text stays in the box, so closing the preview shows it again'
+    );
     assert.equal(elements['#choose-entry-expense-text'].value, 'Rishkaw-30', 'the other box is left alone');
     assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), true, 'the chooser closes behind the preview');
 
-    // …and the expense box is read on its own
+    // …and the expense box is read on its own, keeping its text too
     chooser.previewPasted('expense');
     assert.deepEqual(previews, ['29 Dec 2026 — Sonarpur — Show', 'Rishkaw-30']);
-    assert.equal(elements['#choose-entry-expense-text'].value, '');
+    assert.equal(elements['#choose-entry-expense-text'].value, 'Rishkaw-30');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;
@@ -2876,8 +2880,12 @@ test('an expense row is two slim lines: name + amount, then date + origin', asyn
   const metaRule = css.slice(css.indexOf('.cal-exp-meta {'), css.indexOf('.cal-exp-meta {') + 200);
   assert.match(metaRule, /display:\s*flex/, 'date and note sit side by side');
   assert.doesNotMatch(css, /\.cal-exp-meta \{ grid-template-columns: 1fr; \}/, 'no one-column collapse on phones');
-  const amountRule = css.slice(css.indexOf('.cal-exp-amount {'), css.indexOf('.cal-exp-amount {') + 260);
+  const amountRule = css.slice(
+    css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-amount {'),
+    css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-amount {') + 320
+  );
   assert.match(amountRule, /flex:\s*0 0 76px/, 'the amount keeps a narrow, fixed column');
+  assert.match(amountRule, /max-width:\s*76px/, 'and never grows past it');
   assert.match(css, /position:\s*sticky;[\s\S]{0,80}bottom:\s*0;[\s\S]{0,200}\.cal-import-expenses|\.cal-import-expenses \.btn \{[\s\S]{0,200}position:\s*sticky/,
     'the save button stays reachable while the list scrolls');
 });
@@ -3641,6 +3649,104 @@ test('the preview keeps to the box it came from and says so', async () => {
     assert.equal(sent[1].mode, 'expenses');
     assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Expenses');
     assert.match(els['#cal-import-list'].innerHTML, /No expenses found/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('expense row fields cannot spill past the right edge', async () => {
+  const fs = require('node:fs');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+
+  // the global `input { width: 100% }` rule is (0,2,1); a single class loses to it
+  const globalRule = css.match(/input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)[^{]*\{[^}]*width:\s*100%/);
+  assert.ok(globalRule, 'the app-wide input rule still sets width: 100%');
+
+  for (const field of ['cal-exp-details', 'cal-exp-amount', 'cal-exp-date']) {
+    const scoped = `.cal-import-exp-row .cal-exp-body .${field} {`;
+    assert.ok(css.includes(scoped), `${field} is sized with three classes so it outranks the global rule`);
+    const rule = css.slice(css.indexOf(scoped), css.indexOf('}', css.indexOf(scoped)));
+    assert.match(rule, /flex:/, `${field} has an explicit flex size`);
+    assert.match(rule, /(min-width|max-width):/, `${field} is bounded`);
+  }
+
+  const detailsRule = css.slice(
+    css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-details {'),
+    css.indexOf('}', css.indexOf('.cal-import-exp-row .cal-exp-body .cal-exp-details {'))
+  );
+  assert.match(detailsRule, /flex:\s*1 1 0/, 'the details field takes the leftover space, not 100%');
+  assert.match(detailsRule, /width:\s*0/, 'its base width is zero so it can only grow into what is left');
+
+  // and the flex rows themselves are allowed to shrink
+  assert.match(css, /\.cal-exp-line \{[^}]*min-width:\s*0/, 'the name/amount line may shrink');
+  assert.match(css, /\.cal-exp-meta \{[^}]*min-width:\s*0/, 'the date/note line may shrink');
+});
+
+test('closing the preview brings the + popup back with the text still in the box', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const { closeOverlay, openOverlay } = await load('core/motion.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const overlay = () => {
+    const values = new Set(['hidden']);
+    return {
+      classList: {
+        add: (v) => values.add(v),
+        remove: (v) => values.delete(v),
+        contains: (v) => values.has(v)
+      },
+      addEventListener() {},
+      firstElementChild: null
+    };
+  };
+  const elements = {
+    '#choose-entry-modal': overlay(),
+    '#shoot-modal': overlay(),
+    '#expense-modal': overlay(),
+    '#cal-import-modal': overlay(),
+    '#choose-entry-shoot-text': { value: '', addEventListener() {} },
+    '#choose-entry-expense-text': { value: '', addEventListener() {} }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => elements[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const chooser = new EntryChooser({
+      actions: {
+        previewPastedMessage: async () => true,
+        newShoot() {},
+        newExpense() {},
+        notifyError() {}
+      }
+    });
+    chooser.mount();
+
+    elements['#choose-entry-expense-text'].value = 'Ssh 28\nDndn 88';
+    chooser.open();
+    chooser.previewPasted('expense');
+    await Promise.resolve(); // let any pending promise handlers run
+    assert.equal(elements['#choose-entry-expense-text'].value, 'Ssh 28\nDndn 88', 'reading does not eat the text');
+
+    // the preview opens, is closed again — the popup returns with the text intact
+    openOverlay(elements['#cal-import-modal']);
+    closeOverlay(elements['#cal-import-modal']);
+    assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), false, 'back to the + popup');
+    assert.equal(elements['#choose-entry-expense-text'].value, 'Ssh 28\nDndn 88', 'and the message is still there to edit');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else delete globalThis.document;

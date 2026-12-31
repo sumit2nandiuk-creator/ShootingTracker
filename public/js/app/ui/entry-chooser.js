@@ -85,16 +85,9 @@ export class EntryChooser {
     this.close();
     // the shooting-entry box reads entries only, the expense box expenses only
     const mode = kind === 'expense' ? 'expenses' : 'entries';
-    const pending = this.actions.previewPastedMessage(raw, mode);
-    // the box is only emptied once the message was actually read, so a failed
-    // read leaves the text there to try again
-    if (pending && typeof pending.then === 'function') {
-      pending.then((ok) => {
-        if (ok && field) field.value = '';
-      });
-    } else if (field) {
-      field.value = '';
-    }
+    // the box keeps what was typed: closing the preview brings this popup back
+    // with the same text in place, ready to fix or read again
+    this.actions.previewPastedMessage(raw, mode);
   }
 
   open() {
