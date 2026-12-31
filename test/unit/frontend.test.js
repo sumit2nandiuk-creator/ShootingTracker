@@ -2459,3 +2459,162 @@ test('the selected bottom-nav icon is marked by colour and its filled glyph only
   assert.match(css, /\.tabbar \.tab\.active \.icon-filled \{ display: block; \}/);
   assert.match(css, /\.tabbar \.tab\.active \.icon-outline \{ display: none; \}/);
 });
+
+test('the paste box previews expenses from a message, with editable rows', async () => {
+  const fs = require('node:fs');
+  const root = path.join(__dirname, '..', '..', 'public');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+
+  // the section exists in the preview modal, next to the event list
+  assert.match(html, /id="cal-import-expenses"/);
+  assert.match(html, /id="cal-import-expense-list"/);
+  assert.match(html, /id="btn-cal-import-add-expenses"/);
+  assert.match(html, /Paste a message — schedule, expenses, or both/);
+
+  const row = CalendarImportCard.expenseRowHtml({
+    uid: 'msg-exp-2',
+    details: 'Lights <b>',
+    expense_date: '2026-12-19',
+    amount: 450,
+    raw: 'spent 450 lights',
+    warnings: ['no date in the message — using today']
+  });
+  assert.match(row, /data-exp-uid="msg-exp-2"/);
+  assert.match(row, /class="cal-exp-check"[\s\S]*checked/, 'found expenses start ticked');
+  assert.match(row, /Lights &lt;b&gt;/, 'details are escaped');
+  assert.match(row, /data-exp-field="details"/);
+  assert.match(row, /data-exp-field="expense_date" value="2026-12-19"/);
+  assert.match(row, /data-exp-field="amount"[\s\S]*value="450"/);
+  assert.match(row, /no date in the message — using today/, 'the assumed date is admitted on the row');
+  assert.match(row, /from: spent 450 lights/, 'the original wording is kept');
+  assert.doesNotMatch(row, /<label class="cal-import-row"/, 'the row is not a label wrapping its inputs');
+});
+
+test('ticked expenses are saved through the expense API with their edited fields', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const makeRow = ({ details, date, amount }) => {
+    const fields = {
+      details: { value: details },
+      expense_date: { value: date },
+      amount: { value: amount }
+    };
+    return {
+      classList: { added: [], add(name) { this.added.push(name); } },
+      added: false,
+      querySelector: (selector) => {
+        const field = selector.match(/\[data-exp-field="([^"]+)"\]/);
+        if (field) return fields[field[1]] || null;
+        if (selector === 'input.cal-exp-check') return { checked: true };
+        return null;
+      }
+    };
+  };
+  const rowA = makeRow({ details: 'Lights', date: '2026-12-15', amount: '450' });
+  const rowB = makeRow({ details: 'Bazar', date: '2026-12-20', amount: '320' });
+  const block = { hidden: false };
+  const button = { disabled: false, textContent: '' };
+  const list = {
+    querySelectorAll: () => [
+      { closest: () => rowA },
+      { closest: () => rowB }
+    ]
+  };
+
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      querySelector: (selector) => {
+        if (selector === '#cal-import-expense-list') return list;
+        if (selector === '#cal-import-expenses') return block;
+        if (selector === '#btn-cal-import-add-expenses') return button;
+        return null;
+      },
+      querySelectorAll: () => []
+    }
+  });
+  try {
+    const calls = [];
+    const notices = [];
+    let reloads = 0;
+    const view = new CalendarImportCard({
+      api: { createExpense: async (payload) => calls.push(payload) },
+      actions: {
+        notify: (message) => notices.push(['ok', message]),
+        notifyError: (message) => notices.push(['error', message]),
+        dataChanged: async () => {
+          reloads += 1;
+        }
+      },
+      confirm: async () => true
+    });
+    view.previewState = { expenses: [{ uid: 'a' }, { uid: 'b' }] };
+
+    await view.addExpenses();
+
+    assert.deepEqual(calls, [
+      { details: 'Lights', expense_date: '2026-12-15', amount: 450 },
+      { details: 'Bazar', expense_date: '2026-12-20', amount: 320 }
+    ]);
+    assert.equal(notices[0][1], 'Added 2 expenses.');
+    assert.equal(reloads, 1, 'the rest of the app refreshes');
+    assert.equal(block.hidden, true, 'nothing left to add, so the section folds away');
+    assert.deepEqual(rowA.classList.added, ['is-added']);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
+
+test('an expense row without details or with a zero amount is refused before saving', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const makeRow = ({ details, date, amount }) => {
+    const fields = { details: { value: details }, expense_date: { value: date }, amount: { value: amount } };
+    return {
+      classList: { add() {} },
+      querySelector: (selector) => {
+        const field = selector.match(/\[data-exp-field="([^"]+)"\]/);
+        if (field) return fields[field[1]] || null;
+        return null;
+      }
+    };
+  };
+  let row = makeRow({ details: '   ', date: '2026-12-15', amount: '450' });
+  const list = { querySelectorAll: () => [{ closest: () => row }] };
+
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      querySelector: (selector) => (selector === '#cal-import-expense-list' ? list : selector === '#btn-cal-import-add-expenses' ? { disabled: false, textContent: '' } : null),
+      querySelectorAll: () => []
+    }
+  });
+  try {
+    const calls = [];
+    const notices = [];
+    const view = new CalendarImportCard({
+      api: { createExpense: async (payload) => calls.push(payload) },
+      actions: { notify: () => {}, notifyError: (message) => notices.push(message) },
+      confirm: async () => true
+    });
+
+    await view.addExpenses();
+    assert.equal(calls.length, 0);
+    assert.match(notices.pop(), /needs details/);
+
+    row = makeRow({ details: 'Lights', date: '2026-12-15', amount: '0' });
+    await view.addExpenses();
+    assert.equal(calls.length, 0);
+    assert.match(notices.pop(), /greater than zero/);
+
+    row = makeRow({ details: 'Lights', date: 'not-a-date', amount: '450' });
+    await view.addExpenses();
+    assert.equal(calls.length, 0);
+    assert.match(notices.pop(), /Choose a date/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
