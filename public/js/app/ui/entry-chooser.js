@@ -31,11 +31,13 @@ export class EntryChooser {
     $$('#choose-entry-modal [data-paste-kind]').forEach((button) =>
       button.addEventListener('click', () => this.previewPasted(button.dataset.pasteKind))
     );
+    // ✕ or a tap outside abandons the draft — closing the popup is not the same
+    // as closing the preview over it, which comes back with the text intact
     $$('#choose-entry-modal [data-close]').forEach((button) =>
-      button.addEventListener('click', () => this.close())
+      button.addEventListener('click', () => this.dismiss())
     );
     this.modal?.addEventListener('click', (event) => {
-      if (event.target.id === 'choose-entry-modal') this.close();
+      if (event.target.id === 'choose-entry-modal') this.dismiss();
     });
   }
 
@@ -116,6 +118,22 @@ export class EntryChooser {
       const field = this.fields[kind];
       if (field) field.value = '';
     }
+  }
+
+  /** Empty both boxes — the next + tap starts fresh. */
+  clearDraft() {
+    for (const field of Object.values(this.fields)) {
+      if (field) field.value = '';
+    }
+  }
+
+  /**
+   * The visitor shut this popup themselves (✕, tap outside): the draft goes
+   * with it. Handing off to a child popup and coming back keeps it.
+   */
+  dismiss() {
+    this.clearDraft();
+    this.close();
   }
 
   open() {

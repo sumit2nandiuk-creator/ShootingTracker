@@ -167,12 +167,16 @@ class Application {
     $('#viewing-banner-back')?.addEventListener('click', () => this.#applyViewing(null));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || this.customSelects.isOpen() || !$('#confirm-modal').classList.contains('hidden')) return;
+      // Escape over the preview hands control back to the + popup with its
+      // text; Escape over the + popup itself abandons the draft
+      const previewWasOpen = !$('#cal-import-modal').classList.contains('hidden');
       this.shootForm.close();
       this.drawer.close();
       this.access.close();
       this.calendarImport.closePreview();
       this.expenses.close();
-      this.entryChooser.close();
+      if (previewWasOpen) this.entryChooser.close();
+      else this.entryChooser.dismiss();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
