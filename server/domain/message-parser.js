@@ -49,6 +49,9 @@ const RULES = {
   nameSpaceAmount:
     /^[^\d\n]{2,40}?\s+(?:₹|৳|rs\.?|inr|taka|tk)?\s*\d[\d,]*(?:\.\d{1,2})?\s*(?:\/-)?$/i,
 
+  /** "Hh43", "Rishkaw30": the price glued to the name, no space at all. */
+  nameGluedAmount: /^[^\d\n]{2,24}?(?:₹|৳|rs\.?)?\s*\d[\d,]*(?:\.\d{1,2})?\s*(?:\/-)?$/i,
+
   /** "December 2026" on its own is a section heading, not a price. */
   monthHeading: /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+20\d{2}$/i,
 
@@ -134,6 +137,7 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
   const expenses = [];
   const scheduleLines = [];
   const unknownReasons = new Map();
+  const rejected = []; // lines the expense box could not turn into money
 
   for (const row of rows) {
     const { classified, stripped, lineNumber } = row;
@@ -144,7 +148,18 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
       continue;
     }
     if (!wantEntries) {
-      ignoredLines.push(stripped); // an entry line pasted into the expense box
+      // In the expense box a line that is not an expense is either a schedule
+      // line (not our business) or something we genuinely could not read — and
+      // that second kind is reported rather than quietly dropped.
+      if (classified.kind === 'unknown') {
+        rejected.push({
+          lineNumber,
+          text: stripped,
+          reason: classified.reason || 'Could not read an expense out of this line'
+        });
+      } else {
+        ignoredLines.push(stripped);
+      }
       continue;
     }
     if (hasCertainExpense && isRescuableExpense(row)) {
@@ -191,11 +206,13 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
         };
       });
 
+  const unrecognized = wantEntries ? renumbered : rejected;
+
   return {
     mode,
     events: wantEntries ? schedule.events || [] : [],
     expenses: wantExpenses ? expenses : [],
-    unrecognizedLines: renumbered.sort((a, b) => a.lineNumber - b.lineNumber),
+    unrecognizedLines: unrecognized.sort((a, b) => a.lineNumber - b.lineNumber),
     ignoredLines,
     sourceLanguage: sawBengali ? 'bn' : 'en',
     cancelledCount: schedule.cancelledCount || 0,
@@ -268,7 +285,9 @@ function classifyLine(normalized, { now = new Date(), raw = '', defaultDate = nu
     !hasIncomeWord &&
     !hasTime &&
     amount.value &&
-    (RULES.nameAmount.test(normalized) || RULES.nameSpaceAmount.test(normalized))
+    (RULES.nameAmount.test(normalized) ||
+      RULES.nameSpaceAmount.test(normalized) ||
+      RULES.nameGluedAmount.test(normalized))
   ) {
     return {
       kind: 'expense',

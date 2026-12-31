@@ -326,3 +326,33 @@ test('"31/12/27 xyz 1000" is a dated entry called xyz with a ₹1,000 payment', 
   const asExpense = parseMessage('31/12/27 xyz 1000', { now: NOW, mode: 'expenses' });
   assert.deepEqual(asExpense.expenses, []);
 });
+
+test('a hand-typed expense list with short prices is read in full', () => {
+  const message = ['Ghh 43', '', 'Hhg 45', '', 'Vhh 54', '', 'Hh43'].join('\n');
+  const result = parseMessage(message, { now: NOW, mode: 'expenses' });
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Ghh', 43],
+      ['Hhg', 45],
+      ['Vhh', 54],
+      ['Hh', 43]
+    ],
+    'two-digit prices and a price glued to the name both count'
+  );
+  assert.deepEqual(result.unrecognizedLines, [], 'nothing to warn about here');
+});
+
+test('the expense box reports the lines it could not read', () => {
+  const result = parseMessage(['Nonsense here', '500', 'Kfc 154'].join('\n'), { now: NOW, mode: 'expenses' });
+  assert.deepEqual(result.expenses.map((expense) => [expense.details, expense.amount]), [['Kfc', 154]]);
+  assert.deepEqual(
+    result.unrecognizedLines.map((line) => [line.lineNumber, line.text]),
+    [
+      [1, 'Nonsense here'],
+      [2, '500']
+    ],
+    'the unreadable lines are named, not dropped'
+  );
+  assert.ok(result.unrecognizedLines.every((line) => line.reason), 'each with a reason');
+});
