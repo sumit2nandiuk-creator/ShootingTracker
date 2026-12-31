@@ -2121,8 +2121,7 @@ body.tour-open { overflow: hidden; }
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
-.choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 8px; }
-.choose-entry-paste-btn[disabled] { opacity: .55; }
+.choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 10px; }
 .choose-entry-divider {
   display: flex;
   align-items: center;

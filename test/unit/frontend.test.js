@@ -2633,7 +2633,12 @@ test('the + chooser takes a pasted message above the income / expense options', 
   assert.ok(pasteBox < income && pasteBox < expense, 'the paste box sits above the income / expense options');
   assert.ok(pasteButton < income && pasteButton < expense);
   assert.match(chooser, /<textarea id="choose-entry-text"[^>]*rows="3"/);
-  assert.match(chooser, /id="btn-choose-text-preview"[^>]*disabled/, 'nothing pasted yet, so the button starts disabled');
+  assert.match(
+    chooser,
+    /class="btn btn-primary choose-entry-paste-btn" id="btn-choose-text-preview"/,
+    'the button is a filled primary button, not a ghost'
+  );
+  assert.doesNotMatch(chooser, /id="btn-choose-text-preview"[^>]*disabled/, 'it is live from the moment the popup opens');
 });
 
 test('EntryChooser hands a pasted message to the preview and stays out of the way', async () => {
@@ -2657,8 +2662,8 @@ test('EntryChooser hands a pasted message to the preview and stays out of the wa
   });
   const elements = {
     '#choose-entry-modal': Object.assign(makeEl(), { classList: classList(), firstElementChild: null }),
-    '#choose-entry-text': Object.assign(makeEl(), { value: '' }),
-    '#btn-choose-text-preview': Object.assign(makeEl(), { disabled: true })
+    '#choose-entry-text': Object.assign(makeEl(), { value: '', focus() { this.focused = true; } }),
+    '#btn-choose-text-preview': Object.assign(makeEl(), { disabled: false })
   };
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
@@ -2687,21 +2692,20 @@ test('EntryChooser hands a pasted message to the preview and stays out of the wa
     });
     chooser.mount();
 
-    // empty box → the button does nothing and stays disabled
-    chooser.syncPasteButton();
-    assert.equal(elements['#btn-choose-text-preview'].disabled, true);
+    // the button is never disabled — an empty tap asks for the text instead
+    assert.equal(elements['#btn-choose-text-preview'].disabled, false, 'the button is never disabled');
     chooser.previewPasted();
     assert.deepEqual(previews, []);
-    assert.deepEqual(errors, [], 'tapping an empty box is not an error worth shouting about');
+    assert.deepEqual(errors, ['Paste a message first, or tap Income / Expense below.']);
+    assert.notEqual(elements['#choose-entry-text'].focused, true, 'no keyboard is thrown over the Income / Expense buttons');
+    errors.length = 0;
 
     // a pasted list → preview opens with the exact text, the box is cleared
     elements['#choose-entry-text'].value = 'Rishkaw-30\nCha badam -20';
-    chooser.syncPasteButton();
-    assert.equal(elements['#btn-choose-text-preview'].disabled, false);
     chooser.previewPasted();
     assert.deepEqual(previews, ['Rishkaw-30\nCha badam -20']);
     assert.equal(elements['#choose-entry-text'].value, '');
-    assert.equal(elements['#btn-choose-text-preview'].disabled, true);
+    assert.equal(elements['#btn-choose-text-preview'].disabled, false, 'still live for the next message');
     assert.equal(elements['#choose-entry-modal'].classList.contains('hidden'), true, 'the chooser closes behind the preview');
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
