@@ -1,6 +1,6 @@
 import { $, escapeHtml } from '../core/dom.js';
 import { formatMoney } from '../core/format.js';
-import { closeOverlay, openOverlay } from '../core/motion.js';
+import { cancelOverlayClose, closeOverlay, openOverlay } from '../core/motion.js';
 
 /**
  * Profile card + preview modal for pulling events from an iCloud Public
@@ -16,6 +16,7 @@ export class CalendarImportCard {
     this.busy = false;
     this.loadSeq = 0;
     this.previewState = null; // { events, expenses, counts, unrecognizedLines, fromDate, icsContent, scheduleText, sourceLanguage }
+    this.previewToken = 0; // bumped when the sheet is dismissed, so a slow reply cannot reopen it
     this.edits = new Map(); // uid -> user-edited override fields
     this.expandedUids = new Set();
   }
@@ -275,6 +276,8 @@ export class CalendarImportCard {
     const range = $('#cal-import-range')?.value || 'recent30';
     const fromDate = CalendarImportCard.fromDateForRange(range);
     this.#setBusy(true);
+    this.#showLoading('Reading your calendar…');
+    const token = this.previewToken;
     try {
       // Save automatically if the user edited the URL box before clicking Pull
       const sourceUrl = inputUrl && inputUrl !== (this.status?.sourceUrl || '') ? inputUrl : undefined;
@@ -283,6 +286,7 @@ export class CalendarImportCard {
         this.render(this.status);
       }
       const preview = await this.api.previewCalendarImport({ fromDate });
+      if (token !== this.previewToken) return;
       this.edits.clear();
       this.expandedUids.clear();
       this.previewState = {
@@ -298,6 +302,7 @@ export class CalendarImportCard {
       const modal = $('#cal-import-modal');
       if (modal) openOverlay(modal);
     } catch (error) {
+      this.closePreview();
       this.#notifyError(error.message);
     } finally {
       this.#setBusy(false);
@@ -313,12 +318,15 @@ export class CalendarImportCard {
     const range = $('#cal-import-range')?.value || 'recent30';
     const fromDate = CalendarImportCard.fromDateForRange(range);
     this.#setBusy(true);
+    this.#showLoading('Reading your calendar file…');
+    const token = this.previewToken;
     try {
       const icsContent = await file.text();
       if (!icsContent.trim()) {
         throw new Error('The selected .ics file is empty.');
       }
       const preview = await this.api.previewCalendarImport({ icsContent, fromDate });
+      if (token !== this.previewToken) return;
       this.edits.clear();
       this.expandedUids.clear();
       this.previewState = {
@@ -334,6 +342,7 @@ export class CalendarImportCard {
       const modal = $('#cal-import-modal');
       if (modal) openOverlay(modal);
     } catch (error) {
+      this.closePreview();
       this.#notifyError(error.message);
     } finally {
       this.#setBusy(false);
@@ -352,19 +361,22 @@ export class CalendarImportCard {
    * @param {string} rawText
    */
   async previewRawText(rawText) {
-    if (this.busy) return;
+    if (this.busy) return false;
     const raw = String(rawText ?? '').trim();
     if (!raw) {
       this.#notifyError('Paste your WhatsApp or text schedule message first.');
-      return;
+      return false;
     }
     const field = $('#cal-import-text');
     if (field) field.value = raw;
     const range = $('#cal-import-range')?.value || 'recent30';
     const fromDate = CalendarImportCard.fromDateForRange(range);
     this.#setBusy(true);
+    this.#showLoading();
+    const token = this.previewToken;
     try {
       const preview = await this.api.previewCalendarImport({ scheduleText: raw, fromDate });
+      if (token !== this.previewToken) return false; // dismissed while reading
       this.edits.clear();
       this.expandedUids.clear();
       this.previewState = {
@@ -380,8 +392,11 @@ export class CalendarImportCard {
       this.#renderPreview(this.previewState);
       const modal = $('#cal-import-modal');
       if (modal) openOverlay(modal);
+      return true;
     } catch (error) {
+      this.closePreview();
       this.#notifyError(error.message);
+      return false;
     } finally {
       this.#setBusy(false);
     }
@@ -909,6 +924,7 @@ export class CalendarImportCard {
         lastSummary: result.lastSummary
       };
       this.render(this.status);
+      cancelOverlayClose($('#cal-import-modal'));
       this.closePreview();
       const parts = [];
       if (result.added) parts.push(`${result.added} added`);
@@ -925,7 +941,45 @@ export class CalendarImportCard {
     }
   }
 
+  /**
+   * Show the sheet straight away with a spinner, so tapping "Read pasted
+   * message" answers immediately instead of looking like nothing happened.
+   */
+  #showLoading(title = 'Reading your message…') {
+    const modal = $('#cal-import-modal');
+    if (!modal) return;
+    const titleEl = $('#cal-import-modal-title');
+    if (titleEl) titleEl.textContent = title;
+    const summary = $('#cal-import-summary');
+    if (summary) summary.textContent = 'Just a moment — the rules are checking every line.';
+    const selectBar = $('.cal-import-select-bar');
+    if (selectBar) selectBar.hidden = true;
+    const applyBtn = $('#btn-cal-import-apply');
+    if (applyBtn) {
+      applyBtn.disabled = true;
+      applyBtn.hidden = false;
+      applyBtn.textContent = 'Import Selected';
+    }
+    const expenses = $('#cal-import-expenses');
+    if (expenses) expenses.hidden = true;
+    const unparsed = $('#cal-import-unparsed');
+    if (unparsed) {
+      unparsed.hidden = true;
+      unparsed.innerHTML = '';
+    }
+    const list = $('#cal-import-list');
+    if (list) {
+      list.innerHTML =
+        '<div class="cal-import-loading" role="status" aria-live="polite">' +
+        '<span class="cal-import-spinner" aria-hidden="true"></span>' +
+        '<span>Reading…</span>' +
+        '</div>';
+    }
+    openOverlay(modal);
+  }
+
   closePreview() {
+    this.previewToken += 1;
     const modal = $('#cal-import-modal');
     if (modal && !modal.classList.contains('hidden')) closeOverlay(modal);
   }
@@ -945,6 +999,9 @@ export class CalendarImportCard {
       if (el) el.disabled = busy;
     }
     this.#syncApplyCount();
+    // the rows were rendered while the read was still in flight, which left
+    // Add Expenses greyed out and inert; now that the wait is over, wake it up
+    this.#syncExpenseButton();
   }
 
   #notify(message) {

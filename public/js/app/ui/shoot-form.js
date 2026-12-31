@@ -1,6 +1,6 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
 import { dayKey } from '../core/format.js';
-import { animateDisclosure, closeOverlay, openOverlay } from '../core/motion.js';
+import { animateDisclosure, cancelOverlayClose, closeOverlay, openOverlay } from '../core/motion.js';
 import { appStatus } from '../domain/shoot-status.js';
 
 const NEW_COORDINATOR = '__new__';
@@ -355,6 +355,7 @@ export class ShootForm {
       }
       this.actions.dataChanged();
       if (saveToken !== this.saveToken) return;
+      cancelOverlayClose(this.modal); // saved: do not bounce back to the + popup
       this.close();
     } catch (error) {
       if (saveToken !== this.saveToken) return;
