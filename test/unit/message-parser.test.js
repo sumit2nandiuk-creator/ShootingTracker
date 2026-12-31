@@ -1,0 +1,182 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { parseMessage, classifyLine, findDate, findAmount } = require('../../server/domain/message-parser');
+
+// A fixed Saturday, so relative words and year inference are deterministic.
+const NOW = new Date(2026, 11, 19, 10, 0, 0);
+
+const parse = (text, now = NOW) => parseMessage(text, { now });
+const only = (result) => {
+  assert.equal(result.expenses.length, 1, `expected exactly one expense, got ${JSON.stringify(result.expenses)}`);
+  return result.expenses[0];
+};
+
+test('a plain "spent …" line becomes an expense dated today', () => {
+  const result = parse('spent 450 lights');
+  assert.equal(result.events.length, 0);
+  const expense = only(result);
+  assert.equal(expense.details, 'Lights');
+  assert.equal(expense.amount, 450);
+  assert.equal(expense.expense_date, '2026-12-19');
+  assert.equal(expense.assumedToday, true);
+  assert.match(expense.warnings.join(' '), /using today/);
+  assert.equal(expense.raw, 'spent 450 lights');
+});
+
+test('Bengali lines keep their words and read Bengali numerals', () => {
+  const bazar = only(parse('বাজার ৩০০ গতকাল'));
+  assert.equal(bazar.details, 'বাজার');
+  assert.equal(bazar.amount, 300);
+  assert.equal(bazar.expense_date, '2026-12-18', 'গতকাল is yesterday');
+  assert.equal(bazar.assumedToday, false);
+
+  const lights = only(parse('খরচ ৪৫০ লাইট'));
+  assert.equal(lights.details, 'লাইট');
+  assert.equal(lights.amount, 450);
+});
+
+test('currency markers, thousands separators and "/-" are understood', () => {
+  assert.equal(only(parse('₹1,200 makeup 12 dec')).amount, 1200);
+  assert.equal(only(parse('450 taka light 12 dec')).amount, 450);
+  assert.equal(only(parse('Rs. 700/- transport 12 dec')).amount, 700);
+  assert.equal(only(parse('recharge 199 12 dec')).details, 'Recharge');
+});
+
+test('dates without a year pick the nearest one', () => {
+  const december = only(parse('12 dec lights 300'));
+  assert.equal(december.expense_date, '2026-12-12');
+  const january = only(parse('5 jan bazar 800'));
+  assert.equal(january.expense_date, '2027-01-05', 'January typed in December is the coming January');
+});
+
+test('a dated show is an entry, even when the message says "paid"', () => {
+  const result = parse('paid 2000 advance Show Academy 1 jan');
+  assert.equal(result.expenses.length, 0);
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].shoot_date, '2027-01-01');
+  assert.equal(result.events[0].title, 'Show Academy (2027)', 'the payment words are not part of the title');
+});
+
+test('times and show words keep a line on the entry side', () => {
+  const withTime = parse('31-12-26 Show Madhusudan, Academy, 6:30 pm');
+  assert.equal(withTime.expenses.length, 0);
+  assert.equal(withTime.events.length, 1);
+  assert.equal(withTime.events[0].start_time, '18:30');
+
+  assert.equal(parse('1 jan 2027 deb').events.length, 1);
+  assert.equal(parse('3 pm rehearsal 500').expenses.length, 0, 'a clock time is never an expense amount');
+});
+
+test('expense words win over a bare date', () => {
+  const expense = only(parse('lights 300 12 dec'));
+  assert.equal(expense.details, 'Lights');
+  assert.equal(expense.expense_date, '2026-12-12');
+});
+
+test('chatter, totals and blank lines are ignored rather than imported', () => {
+  const result = parse('Hi\n\ntotal 5000\nthanks');
+  assert.equal(result.expenses.length, 0);
+  assert.equal(result.events.length, 0);
+  assert.equal(result.unrecognizedLines.length, 0);
+  assert.deepEqual(result.ignoredLines, ['Hi', 'total 5000', 'thanks']);
+});
+
+test('an amount with no purpose is flagged, not guessed', () => {
+  const result = parse('500');
+  assert.equal(result.expenses.length, 0);
+  assert.equal(result.unrecognizedLines.length, 1);
+  assert.match(result.unrecognizedLines[0].reason, /Just an amount/);
+
+  const noAmount = parse('next week payment');
+  assert.equal(noAmount.expenses.length, 0);
+  assert.match(noAmount.unrecognizedLines[0].reason, /no amount was found/);
+});
+
+test('one message can carry entries and expenses together', () => {
+  const result = parse(
+    [
+      'Bazar 320 kal',
+      '1 jan 2027 Show Academy 8000',
+      'paid 1500 lights 15 dec',
+      'Hi all',
+      '500'
+    ].join('\n')
+  );
+  assert.equal(result.expenses.length, 2);
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.expense_date, expense.amount]),
+    [
+      ['Bazar', '2026-12-20', 320],
+      ['Lights', '2026-12-15', 1500]
+    ]
+  );
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].shoot_date, '2027-01-01');
+  assert.equal(result.unrecognizedLines.length, 1);
+  assert.equal(result.unrecognizedLines[0].lineNumber, 5, 'the flagged line points at the original message line');
+});
+
+test('every expense carries a stable uid and its original wording', () => {
+  const result = parse('spent 100 lights\nspent 200 fuel');
+  assert.deepEqual(
+    result.expenses.map((expense) => expense.uid),
+    ['msg-exp-1', 'msg-exp-2']
+  );
+  assert.deepEqual(
+    result.expenses.map((expense) => expense.raw),
+    ['spent 100 lights', 'spent 200 fuel']
+  );
+});
+
+test('bullets, numbering and markdown are stripped before matching', () => {
+  const result = parse('- 500 lights 12 dec\n1. 300 makeup 13 dec\n* fuel 200');
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Lights', 500],
+      ['Makeup', 300],
+      ['Fuel', 200]
+    ]
+  );
+});
+
+test('the date helper understands the formats people actually paste', () => {
+  assert.equal(findDate('12 dec lights', { now: NOW }).ymd, '2026-12-12');
+  assert.equal(findDate('Dec 12 lights', { now: NOW }).ymd, '2026-12-12');
+  assert.equal(findDate('31-12-26 lights', { now: NOW }).ymd, '2026-12-31');
+  assert.equal(findDate('31/12/2026 lights', { now: NOW }).ymd, '2026-12-31');
+  assert.equal(findDate('2026-12-31 lights', { now: NOW }).ymd, '2026-12-31');
+  assert.equal(findDate('lights aj', { now: NOW }).ymd, '2026-12-19');
+  assert.equal(findDate('lights kal', { now: NOW }).ymd, '2026-12-20');
+  assert.equal(findDate('no date here', { now: NOW }).ymd, null);
+  assert.equal(findDate('31 feb lights', { now: NOW }).ymd, null, 'an impossible date is not a date');
+});
+
+test('the amount helper prefers the money that is marked as money', () => {
+  assert.equal(findAmount('lights 450').value, 450, 'no marker → the last number');
+  assert.equal(findAmount('₹450 2 lights').value, 450, 'marker wins over position');
+  assert.equal(findAmount('2 lights ₹450').value, 450);
+  assert.equal(findAmount('6:30 pm show').value, null, 'a clock time is not money');
+  assert.equal(findAmount('nothing here').value, null);
+});
+
+test('a line can be classified on its own, without a message around it', () => {
+  assert.equal(classifyLine('spent 450 lights', { now: NOW }).kind, 'expense');
+  assert.equal(classifyLine('1 jan 2027 deb', { now: NOW }).kind, 'schedule');
+  assert.equal(classifyLine('hello', { now: NOW }).kind, 'unknown');
+});
+
+test('a message that is only expenses never fails for "no dated entries"', () => {
+  const result = parse('spent 450 lights\nbazar 300');
+  assert.equal(result.events.length, 0);
+  assert.equal(result.unrecognizedLines.length, 0, 'expenses alone are a complete message');
+  assert.equal(result.expenses.length, 2);
+});
+
+test('the Bengali flag travels with the parse so the preview can say so', () => {
+  assert.equal(parse('বাজার ৩০০').sourceLanguage, 'bn');
+  assert.equal(parse('bazar 300').sourceLanguage, 'en');
+});

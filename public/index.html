@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Financial Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=72" />
+  <link rel="stylesheet" href="css/app.css?v=73" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -323,9 +323,9 @@
           <h3>Paste Schedule</h3>
           <span class="muted small">English or Bengali</span>
         </div>
-        <label class="viewing-label" for="cal-import-text">Paste WhatsApp / text schedule (English or Bengali)</label>
-        <textarea id="cal-import-text" class="cal-import-textarea" rows="5" placeholder="Paste your WhatsApp schedule message in English or Bengali…&#10;Examples:&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;২৯-শো-সোনারপুর, দুধ খেয়েছে ম্যাঁও"></textarea>
-        <button id="btn-cal-import-text" class="btn btn-primary cal-import-upload-btn" type="button">Preview Pasted Schedule</button>
+        <label class="viewing-label" for="cal-import-text">Paste a message — schedule, expenses, or both (English or Bengali)</label>
+        <textarea id="cal-import-text" class="cal-import-textarea" rows="5" placeholder="Paste the WhatsApp message here — entries and expenses are both understood…&#10;Examples:&#10;29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;spent 450 lights&#10;বাজার ৩০০ গতকাল"></textarea>
+        <button id="btn-cal-import-text" class="btn btn-primary cal-import-upload-btn" type="button">Preview Pasted Message</button>
       </div>
       <div class="card" id="viewing-card" hidden>
         <div class="card-head"><h3>Viewing</h3><span class="muted small">Owner only</span></div>
@@ -654,6 +654,14 @@
         <button class="btn btn-ghost" type="button" id="btn-cal-import-all">Select all</button>
         <button class="btn btn-ghost" type="button" id="btn-cal-import-none">Clear</button>
       </div>
+      <div class="cal-import-expenses" id="cal-import-expenses" hidden>
+        <div class="cal-import-exp-head">
+          <b>Expenses found</b>
+          <span class="muted small" id="cal-import-expense-summary"></span>
+        </div>
+        <div class="cal-import-exp-list" id="cal-import-expense-list"></div>
+        <button class="btn btn-primary" type="button" id="btn-cal-import-add-expenses">Add Expenses</button>
+      </div>
       <div class="cal-import-unparsed" id="cal-import-unparsed" hidden></div>
       <div class="cal-import-list" id="cal-import-list"></div>
       <div class="modal-foot">
@@ -665,6 +673,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=80"></script>
+  <script type="module" src="js/app/main.js?v=81"></script>
 </body>
 </html>

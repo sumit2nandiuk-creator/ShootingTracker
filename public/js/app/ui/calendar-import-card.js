@@ -15,7 +15,7 @@ export class CalendarImportCard {
     this.status = null;
     this.busy = false;
     this.loadSeq = 0;
-    this.previewState = null; // { events, counts, unrecognizedLines, fromDate, icsContent, scheduleText, sourceLanguage }
+    this.previewState = null; // { events, expenses, counts, unrecognizedLines, fromDate, icsContent, scheduleText, sourceLanguage }
     this.edits = new Map(); // uid -> user-edited override fields
     this.expandedUids = new Set();
   }
@@ -45,6 +45,10 @@ export class CalendarImportCard {
     $('#btn-cal-import-all')?.addEventListener('click', () => this.#setAllSelected(true));
     $('#btn-cal-import-none')?.addEventListener('click', () => this.#setAllSelected(false));
     $('#btn-cal-import-apply')?.addEventListener('click', () => this.applySelected());
+    $('#btn-cal-import-add-expenses')?.addEventListener('click', () => this.addExpenses());
+    $('#cal-import-expense-list')?.addEventListener('change', (event) => {
+      if (event.target && event.target.classList.contains('cal-exp-check')) this.#syncExpenseButton();
+    });
     const listEl = $('#cal-import-list');
     listEl?.addEventListener('click', (event) => {
       const toggleBtn = event.target && event.target.closest ? event.target.closest('[data-edit-toggle]') : null;
@@ -352,6 +356,7 @@ export class CalendarImportCard {
       this.expandedUids.clear();
       this.previewState = {
         events: preview.events || [],
+        expenses: preview.expenses || [],
         counts: preview.counts || {},
         unrecognizedLines: preview.unrecognizedLines || [],
         fromDate,
@@ -372,11 +377,14 @@ export class CalendarImportCard {
   #renderPreview({ events, counts, unrecognizedLines = [], sourceLanguage, scheduleText }) {
     const titleEl = $('#cal-import-modal-title');
     if (titleEl) {
-      titleEl.textContent = sourceLanguage === 'bn'
-        ? 'Preview Bengali → English Schedule'
-        : scheduleText
-          ? 'Preview Pasted Schedule'
-          : 'Preview Calendar Events';
+      const expenseCount = (this.previewState?.expenses || []).length;
+      titleEl.textContent = scheduleText && expenseCount && !events.length
+        ? 'Preview Expenses'
+        : sourceLanguage === 'bn'
+          ? 'Preview Bengali → English Schedule'
+          : scheduleText
+            ? 'Preview Pasted Schedule'
+            : 'Preview Calendar Events';
     }
     const actionable = events.filter((e) => e.status === 'new' || e.status === 'updated');
     const todayYmd = CalendarImportCard.todayYmd();
@@ -405,16 +413,21 @@ export class CalendarImportCard {
       } else if (counts.invalid) {
         notes.push(`${counts.invalid} invalid skipped`);
       }
+      if (counts.expenses) notes.push(`${counts.expenses} expense${counts.expenses === 1 ? '' : 's'} found`);
       if (counts.filteredOld) notes.push(`${counts.filteredOld} older hidden`);
       summaryEl.textContent = notes.length ? notes.join(' · ') : 'No events found in this calendar.';
     }
 
     this.#renderUnparsed(unrecognizedLines);
+    this.#renderExpenses(this.previewState?.expenses || []);
 
     const listEl = $('#cal-import-list');
     if (!listEl) return;
     if (!actionable.length) {
-      listEl.innerHTML = `<p class="cal-import-empty muted small">Everything in this range is already up to date. Nothing new to import.</p>`;
+      const expenseCount = (this.previewState?.expenses || []).length;
+      listEl.innerHTML = expenseCount
+        ? `<p class="cal-import-empty muted small">No new entries in this message — the ${expenseCount === 1 ? 'expense' : 'expenses'} above ${expenseCount === 1 ? 'is' : 'are'} ready to add.</p>`
+        : `<p class="cal-import-empty muted small">Everything in this range is already up to date. Nothing new to import.</p>`;
       this.#syncApplyCount();
       return;
     }
@@ -657,6 +670,135 @@ export class CalendarImportCard {
       const sameDate = String(eff.shoot_date || '') === String(baseEvent.shoot_date || '')
         && String(eff.end_date || '') === String(baseEvent.end_date || '');
       sameDateEl.hidden = !sameDate;
+    }
+  }
+
+  /**
+   * One editable row per expense found in the pasted message.
+   *
+   * The checkbox has its own small label — the row itself is a plain div, so
+   * tapping a field never toggles the selection (the same rule the calendar
+   * rows follow).
+   *
+   * @param {object} expense parsed expense (uid, details, expense_date, amount, warnings, raw)
+   * @returns {string} HTML
+   */
+  static expenseRowHtml(expense) {
+    const warnings = Array.isArray(expense.warnings) ? expense.warnings.filter(Boolean) : [];
+    const noteParts = [warnings.join(' · '), expense.raw && expense.raw !== expense.details ? `from: ${expense.raw}` : '']
+      .filter(Boolean)
+      .map((part) => escapeHtml(part));
+    return `<div class="cal-import-exp-row" data-exp-uid="${escapeHtml(expense.uid)}">
+      <input type="checkbox" class="cal-exp-check" data-exp-uid="${escapeHtml(expense.uid)}" checked
+             aria-label="Include expense ${escapeHtml(expense.details)}" />
+      <div class="cal-exp-body">
+        <input class="cal-exp-details" type="text" data-exp-field="details" value="${escapeHtml(expense.details)}"
+               placeholder="What was it for?" aria-label="Expense details" />
+        <div class="cal-exp-meta">
+          <input class="cal-exp-date" type="date" data-exp-field="expense_date" value="${escapeHtml(expense.expense_date)}" aria-label="Expense date" />
+          <input class="cal-exp-amount" type="number" min="0.01" step="0.01" inputmode="decimal" data-exp-field="amount"
+                 value="${escapeHtml(String(expense.amount ?? ''))}" aria-label="Expense amount in rupees" />
+        </div>
+        ${noteParts.length ? `<span class="cal-exp-note">${noteParts.join(' · ')}</span>` : ''}
+      </div>
+    </div>`;
+  }
+
+  #renderExpenses(expenses) {
+    const block = $('#cal-import-expenses');
+    const list = $('#cal-import-expense-list');
+    if (!block || !list) return;
+    if (!expenses.length) {
+      block.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+    block.hidden = false;
+    list.innerHTML = expenses.map((expense) => CalendarImportCard.expenseRowHtml(expense)).join('');
+    const total = expenses.reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
+    const summary = $('#cal-import-expense-summary');
+    if (summary) {
+      summary.textContent = `${expenses.length} ${expenses.length === 1 ? 'expense' : 'expenses'} · ${formatMoney(total)}`;
+    }
+    this.#syncExpenseButton();
+  }
+
+  #syncExpenseButton() {
+    const button = $('#btn-cal-import-add-expenses');
+    if (!button) return;
+    const rows = this.#checkedExpenseRows();
+    button.disabled = rows.length === 0 || this.busy;
+    button.textContent = rows.length ? `Add ${rows.length} Expense${rows.length === 1 ? '' : 's'}` : 'Add Expenses';
+  }
+
+  #checkedExpenseRows() {
+    const list = $('#cal-import-expense-list');
+    if (!list) return [];
+    return [...list.querySelectorAll('input.cal-exp-check:checked')]
+      .map((input) => input.closest('.cal-import-exp-row'))
+      .filter(Boolean);
+  }
+
+  /**
+   * Save the ticked expenses through the ordinary expense API (so the owner's
+   * "viewing as" scope applies), then leave the modal open for the entries in
+   * the same message.
+   */
+  async addExpenses() {
+    if (this.busy) return;
+    const rows = this.#checkedExpenseRows();
+    if (!rows.length) return;
+
+    const payloads = [];
+    for (const row of rows) {
+      const details = String(row.querySelector('[data-exp-field="details"]')?.value || '').trim();
+      const date = String(row.querySelector('[data-exp-field="expense_date"]')?.value || '').trim();
+      const amount = Number(row.querySelector('[data-exp-field="amount"]')?.value);
+      if (!details) {
+        this.#notifyError('Every expense needs details — or untick it.');
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        this.#notifyError(`Choose a date for "${details}".`);
+        return;
+      }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        this.#notifyError(`Enter an amount greater than zero for "${details}".`);
+        return;
+      }
+      payloads.push({ row, payload: { details, expense_date: date, amount } });
+    }
+
+    this.#setBusy(true);
+    let added = 0;
+    let failed = 0;
+    try {
+      for (const { row, payload } of payloads) {
+        try {
+          await this.api.createExpense(payload);
+          added += 1;
+          row.classList.add('is-added');
+          const check = row.querySelector('input.cal-exp-check');
+          if (check) check.checked = false;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (added) {
+        this.#notify(`Added ${added} expense${added === 1 ? '' : 's'}.`);
+        if (this.actions && typeof this.actions.dataChanged === 'function') {
+          await this.actions.dataChanged({ reloadMeta: false });
+        }
+      }
+      if (failed) this.#notifyError(`${failed} expense${failed === 1 ? '' : 's'} could not be saved. Try again.`);
+      if (!failed) {
+        const block = $('#cal-import-expenses');
+        if (block) block.hidden = true;
+        if (this.previewState) this.previewState.expenses = [];
+      }
+    } finally {
+      this.#setBusy(false);
+      this.#syncExpenseButton();
     }
   }
 

@@ -739,3 +739,47 @@ test('CalendarImportService lists all existing entries present on the same or ov
   assert.deepEqual(dec26.sameDateEntries, []);
   assert.equal(preview.counts.sameDate, 2);
 });
+
+test('a pasted message yields both calendar entries and simple expenses', async () => {
+  const inserted = [];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: {
+      findForCalendarCompare: async () => [],
+      insertCalendarShoot: async (payload) => {
+        inserted.push(payload);
+        return inserted.length;
+      },
+      updateCalendarShoot: async () => false
+    },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const message = ['Bazar 320 12 dec', '1 jan 2027 Show Academy 8000', 'spent 450 lights'].join('\n');
+  const scope = DataScope.forSelf(2);
+  const preview = await service.preview(scope, { scheduleText: message, fromDate: '2026-12-01' });
+
+  assert.equal(preview.expenses.length, 2, 'the two money lines are expenses, not entries');
+  assert.deepEqual(
+    preview.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Bazar', 320],
+      ['Lights', 450]
+    ]
+  );
+  assert.match(preview.expenses[0].expense_date, /-12-12$/, 'the date is read from the message');
+  assert.equal(preview.expenses[1].assumedToday, true, 'no date → today, and the row says so');
+
+  assert.equal(preview.events.length, 1, 'the show stays an entry');
+  assert.equal(preview.events[0].shoot_date, '2027-01-01');
+  assert.equal(preview.counts.expenses, 2);
+
+  // Importing the entry must not create shoots for the expense lines.
+  await service.apply(scope, {
+    selectedUids: preview.events.map((event) => event.uid),
+    scheduleText: message,
+    fromDate: '2026-12-01'
+  });
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].shoot_date, '2027-01-01');
+});

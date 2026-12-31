@@ -10,7 +10,7 @@ const {
   normalizeCalendarSourceUrl,
   parseIcsCalendar
 } = require('../domain/ics-parser');
-const { parseScheduleText } = require('../domain/schedule-text-parser');
+const { parseMessage } = require('../domain/message-parser');
 
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_ICS_BYTES = 2 * 1024 * 1024; // 2 MB safety ceiling
@@ -107,6 +107,10 @@ class CalendarImportService {
       sourceType: isText ? 'text' : isFile ? 'file' : 'url',
       sourceLanguage: isText ? parsed.sourceLanguage || 'en' : null,
       unrecognizedLines: isText ? parsed.unrecognizedLines || [] : [],
+      // Simple expenses found in the same message (date, details, amount).
+      // They are confirmed in the same preview but saved through the ordinary
+      // expense endpoints, so they never mix with the calendar sync state.
+      expenses: isText ? parsed.expenses || [] : [],
       fromDate: normalizeFromDate(fromDate),
       events: compared.items,
       counts: {
@@ -121,6 +125,7 @@ class CalendarImportService {
         selfSkipped: parsed.selfSkippedCount,
         invalid: parsed.invalidCount || 0,
         sameDate: compared.sameDateCount || 0,
+        expenses: isText ? (parsed.expenses || []).length : 0,
         filteredOld: compared.filteredOldCount
       }
     };
@@ -246,7 +251,7 @@ class CalendarImportService {
 
   #parseTextOrThrow(text) {
     try {
-      return parseScheduleText(text);
+      return parseMessage(text);
     } catch (error) {
       throw new ValidationError(error.message);
     }
