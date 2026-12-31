@@ -2800,3 +2800,146 @@ test('CalendarImportCard.previewRawText can be driven from the + chooser', async
     else delete globalThis.window;
   }
 });
+
+test('the preview sheet has one scrolling region so a long list never freezes the page', async () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+
+  const modal = html.slice(html.indexOf('id="cal-import-modal"'), html.indexOf('id="toasts"'));
+  const bodyOpen = modal.indexOf('class="cal-import-body"');
+  assert.ok(bodyOpen > -1, 'the middle of the sheet is one container');
+  assert.ok(modal.indexOf('class="cal-import-expenses"') > bodyOpen, 'expenses live inside it');
+  assert.ok(modal.indexOf('id="cal-import-list"') > bodyOpen, 'so does the entry list');
+  assert.ok(modal.indexOf('class="modal-foot"') > modal.indexOf('id="cal-import-list"'), 'the footer stays outside, pinned');
+  assert.ok(modal.indexOf('class="cal-import-select-bar"') < bodyOpen, 'the header controls do not scroll away');
+
+  // the container scrolls, its children do not try to scroll again
+  const bodyRule = css.slice(css.indexOf('.cal-import-body {'), css.indexOf('.cal-import-body {') + 400);
+  assert.match(bodyRule, /overflow-y:\s*auto/);
+  assert.match(bodyRule, /min-height:\s*0/);
+  const listRule = css.slice(css.indexOf('.cal-import-list {'), css.indexOf('.cal-import-list {') + 500);
+  assert.match(listRule, /overflow:\s*visible/, 'the entry list no longer owns a scrollbar');
+  assert.doesNotMatch(listRule, /overflow-y:\s*auto/);
+});
+
+test('an expense row is two slim lines: name + amount, then date + origin', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const fs = require('node:fs');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+
+  const row = CalendarImportCard.expenseRowHtml({
+    uid: 'msg-exp-1',
+    details: 'Kfc',
+    expense_date: '2026-12-31',
+    amount: 154,
+    raw: 'Kfc - 154',
+    warnings: []
+  });
+
+  const line = row.slice(row.indexOf('cal-exp-line'), row.indexOf('cal-exp-meta'));
+  assert.match(line, /data-exp-field="details"/, 'the name and the amount share the first line');
+  assert.match(line, /data-exp-field="amount"/);
+  const meta = row.slice(row.indexOf('cal-exp-meta'));
+  assert.match(meta, /data-exp-field="expense_date"/, 'the date sits on the second line');
+  assert.match(meta, /cal-exp-note/);
+
+  // three stacked full-width fields is what made each expense a third of the screen
+  const metaRule = css.slice(css.indexOf('.cal-exp-meta {'), css.indexOf('.cal-exp-meta {') + 200);
+  assert.match(metaRule, /display:\s*flex/, 'date and note sit side by side');
+  assert.doesNotMatch(css, /\.cal-exp-meta \{ grid-template-columns: 1fr; \}/, 'no one-column collapse on phones');
+  const amountRule = css.slice(css.indexOf('.cal-exp-amount {'), css.indexOf('.cal-exp-amount {') + 260);
+  assert.match(amountRule, /flex:\s*0 0 76px/, 'the amount keeps a narrow, fixed column');
+  assert.match(css, /position:\s*sticky;[\s\S]{0,80}bottom:\s*0;[\s\S]{0,200}\.cal-import-expenses|\.cal-import-expenses \.btn \{[\s\S]{0,200}position:\s*sticky/,
+    'the save button stays reachable while the list scrolls');
+});
+
+test('an expenses-only preview hides the entry controls', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const els = {
+    '#cal-import-text': { value: '' },
+    '#cal-import-range': { value: 'recent30' },
+    '.cal-import-select-bar': { hidden: false },
+    '#cal-import-modal-title': { textContent: '' },
+    '#cal-import-summary': { textContent: '' },
+    '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+    '#btn-cal-import-text': { disabled: false },
+    '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: 'Import Selected' },
+    '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
+    '#cal-import-expense-summary': { textContent: '' },
+    '#cal-import-expenses': { hidden: true },
+    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-expense-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...this.innerHTML.matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
+    '#cal-import-modal': {
+      classList: {
+        values: new Set(['hidden']),
+        add(v) { this.values.add(v); },
+        remove(v) { this.values.delete(v); },
+        contains(v) { return this.values.has(v); }
+      }
+    }
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => els[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  const api = {
+    async previewCalendarImport() {
+      return {
+        sourceLanguage: 'en',
+        unrecognizedLines: [],
+        counts: { new: 0, duplicates: 0, updated: 0, expenses: 1 },
+        events: [],
+        expenses: [{ uid: 'msg-exp-1', details: 'Kfc', expense_date: '2026-12-31', amount: 154, warnings: [] }]
+      };
+    }
+  };
+  try {
+    const card = new CalendarImportCard({ api, actions: { notify() {}, notifyError() {}, dataChanged() {} } });
+    await card.previewRawText('Expenses today\nKfc - 154');
+    assert.equal(els['.cal-import-select-bar'].hidden, true, 'Select all / Clear mean nothing without entries');
+    assert.equal(els['#btn-cal-import-apply'].hidden, true, 'nothing to import as an entry');
+    assert.equal(els['#btn-cal-import-add-expenses'].hidden, false);
+    assert.equal(els['#btn-cal-import-add-expenses'].textContent, 'Add 1 Expense');
+
+    // the same modal reopens with entries and the controls come back
+    api.previewCalendarImport = async () => ({
+      sourceLanguage: 'en',
+      unrecognizedLines: [],
+      counts: { new: 1, duplicates: 0, updated: 0 },
+      events: [{ uid: 'ev-1', status: 'new', title: 'Show', shoot_date: '2027-01-05', possibleDuplicate: false, sameDateEntries: [] }],
+      expenses: []
+    });
+    await card.previewRawText('5 Jan 2027 — Show');
+    assert.equal(els['.cal-import-select-bar'].hidden, false);
+    assert.equal(els['#btn-cal-import-apply'].hidden, false, 'the import button is back');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
