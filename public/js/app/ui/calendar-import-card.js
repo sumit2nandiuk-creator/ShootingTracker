@@ -26,7 +26,6 @@ export class CalendarImportCard {
     $('#btn-cal-import-save')?.addEventListener('click', () => this.saveSource());
     $('#btn-cal-import-pull')?.addEventListener('click', () => this.pullPreview());
     $('#btn-cal-import-upload')?.addEventListener('click', () => $('#cal-import-file')?.click());
-    $('#btn-cal-import-text')?.addEventListener('click', () => this.previewText());
     $('#cal-import-file')?.addEventListener('change', (event) => {
       const file = event.target && event.target.files ? event.target.files[0] : null;
       if (event.target) event.target.value = '';
@@ -349,16 +348,11 @@ export class CalendarImportCard {
     }
   }
 
-  async previewText() {
-    return this.previewRawText($('#cal-import-text')?.value || '');
-  }
-
   /**
-   * Preview a message that was pasted somewhere other than the Profile card
-   * (the + button's chooser). The text is mirrored into the Profile textarea so
-   * it is still there when the popup closes.
+   * Preview a message pasted in the + button's chooser.
    *
    * @param {string} rawText
+   * @returns {Promise<boolean>} true when the message was read
    */
   async previewRawText(rawText) {
     if (this.busy) return false;
@@ -367,8 +361,6 @@ export class CalendarImportCard {
       this.#notifyError('Paste your WhatsApp or text schedule message first.');
       return false;
     }
-    const field = $('#cal-import-text');
-    if (field) field.value = raw;
     const range = $('#cal-import-range')?.value || 'recent30';
     const fromDate = CalendarImportCard.fromDateForRange(range);
     this.#setBusy(true);
@@ -913,10 +905,6 @@ export class CalendarImportCard {
       if (this.previewState.scheduleText) payload.scheduleText = this.previewState.scheduleText;
       else if (this.previewState.icsContent) payload.icsContent = this.previewState.icsContent;
       const result = await this.api.applyCalendarImport(payload);
-      if (this.previewState.scheduleText) {
-        const textEl = $('#cal-import-text');
-        if (textEl) textEl.value = '';
-      }
       this.status = {
         configured: result.configured,
         sourceUrl: result.sourceUrl,
@@ -991,8 +979,6 @@ export class CalendarImportCard {
       'btn-cal-import-pull',
       'btn-cal-import-upload',
       'cal-import-file',
-      'cal-import-text',
-      'btn-cal-import-text',
       'btn-cal-import-disconnect'
     ]) {
       const el = $(`#${id}`);

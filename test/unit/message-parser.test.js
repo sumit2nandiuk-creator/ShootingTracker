@@ -244,18 +244,38 @@ test('"name - price" is an expense even when the name means nothing to us', () =
   );
 });
 
-test('a keyword-less line rides along only inside a list that already has expenses', () => {
-  const inList = parse('bazar 300\nCommission 2400');
+test('"Bubu 30" is an expense on its own — no keyword, no list, no dash', () => {
+  const bubu = parse('Bubu 30');
+  assert.deepEqual(bubu.expenses.map((expense) => [expense.details, expense.amount]), [['Bubu', 30]]);
+  assert.equal(bubu.unrecognizedLines.length, 0, 'a name and a price is enough');
+  assert.equal(bubu.expenses[0].expense_date, '2026-12-19', 'dated today when the message says nothing');
+
+  assert.deepEqual(parse('Cha badam 20').expenses.map((expense) => [expense.details, expense.amount]), [
+    ['Cha badam', 20]
+  ]);
+  assert.deepEqual(parse('Commission 2400').expenses.map((expense) => [expense.details, expense.amount]), [
+    ['Commission', 2400]
+  ]);
+  assert.deepEqual(parse('- Bubu ₹30').expenses.map((expense) => [expense.details, expense.amount]), [['Bubu', 30]]);
+
+  // a name with a price is an expense; a show with a fee is still a show
+  assert.equal(parse('Show Academy 5000').expenses.length, 0);
+  assert.equal(parse('Sonarpur 6:30 pm').expenses.length, 0, 'a clock time is not a price');
+  assert.equal(parse('Bubu').expenses.length, 0, 'a name with no price is not an expense');
+});
+
+test('a keyword-less line rides along inside a list that already has expenses', () => {
+  const inList = parse('bazar 300\nKfc 154 cash');
   assert.deepEqual(
     inList.expenses.map((expense) => [expense.details, expense.amount]),
     [
       ['Bazar', 300],
-      ['Commission', 2400]
+      ['Kfc cash', 154]
     ]
   );
 
-  const alone = parse('Commission 2400');
-  assert.equal(alone.expenses.length, 0, 'on its own it is still just an amount to be asked about');
+  const alone = parse('Kfc 154 cash');
+  assert.equal(alone.expenses.length, 0, 'on its own the price is not at the end, so it is still asked about');
   assert.equal(alone.unrecognizedLines.length, 1);
 });
 

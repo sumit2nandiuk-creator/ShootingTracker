@@ -30,14 +30,16 @@ that adds a shoot from anywhere.
   it is not refused: after verifying the token the app asks for a one-time **consent** (three short terms),
   and confirming it creates the account as a **member** and starts the session. Deactivated accounts are
   still refused and cannot re-activate themselves.
-- **Paste a message** — the **+** popup opens with a paste box above the Income / Expense choices (the
-  Profile tab has the same box), and it understands a forwarded WhatsApp text in
+- **Paste a message** — the **+** popup opens with two paste boxes above the Income / Expense choices,
+  one for a **shooting entry** and one for an **expense** (each with example text that steps aside on
+  tap), and it understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable
   description, date and amount, each entry has the usual inline editor, and nothing is saved until you
   confirm. Lines it cannot place are listed with the reason instead of being guessed at. The vocabulary
   lives in one object — `MESSAGE_RULES` in `server/domain/message-parser.js` — so a new word someone types
-  is a one-line change plus a test case.
+  is a one-line change plus a test case. A bare **name and price** counts too: `Bubu 30`, `Kfc - 154`,
+  `Cha badam 20` are all expenses without needing a keyword.
 - **First-login tour** — a newly created account gets a short, skippable **spotlight tour** of the app
   (dashboard → filters → calendar → shoots → new shoot) on its first login; it is recorded in
   `app_users.tour_completed` and never shown again. It is mobile-first: the spotlight and the card are

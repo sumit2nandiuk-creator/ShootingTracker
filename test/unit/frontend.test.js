@@ -839,7 +839,7 @@ test('CalendarImportCard formats date ranges and event schedules cleanly', async
   );
 });
 
-test('CalendarImportCard.previewText enables Import Selected button immediately on load when rows are checked', async () => {
+test('a preview enables the Import Selected button immediately when rows are checked', async () => {
   const { CalendarImportCard } = await load('ui/calendar-import-card.js');
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -899,7 +899,7 @@ test('CalendarImportCard.previewText enables Import Selected button immediately 
       },
       actions: { notify() {}, notifyError() {} }
     });
-    await card.previewText();
+    await card.previewRawText('29 Dec 2027 — Sonarpur — Show');
     assert.equal(card.busy, false);
     assert.equal(els['#btn-cal-import-apply'].textContent, 'Import Selected (1)');
     assert.equal(els['#btn-cal-import-apply'].disabled, false, 'Import Selected must be enabled right after preview loads');
@@ -2470,7 +2470,7 @@ test('the paste box previews expenses from a message, with editable rows', async
   assert.match(html, /id="cal-import-expenses"/);
   assert.match(html, /id="cal-import-expense-list"/);
   assert.match(html, /id="btn-cal-import-add-expenses"/);
-  assert.match(html, /Paste a message — schedule, expenses, or both/);
+  assert.doesNotMatch(html, /id="cal-import-text"/, 'the Profile paste box is gone — the + popup owns pasting');
 
   const row = CalendarImportCard.expenseRowHtml({
     uid: 'msg-exp-2',
@@ -2815,7 +2815,6 @@ test('CalendarImportCard.previewRawText can be driven from the + chooser', async
     await card.previewRawText('Expenses today\nRishkaw-30\nCha badam -20');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].scheduleText, 'Expenses today\nRishkaw-30\nCha badam -20');
-    assert.equal(els['#cal-import-text'].value, 'Expenses today\nRishkaw-30\nCha badam -20', 'the text is kept in the Profile card too');
     assert.equal(els['#cal-import-modal'].classList.contains('hidden'), false, 'the preview opens');
     assert.equal(els['#cal-import-modal-title'].textContent, 'Preview Expenses');
     assert.equal(els['#btn-cal-import-add-expenses'].textContent, 'Add 2 Expenses');
@@ -3528,35 +3527,4 @@ test('dismissing the sheet while it is still reading does not let the reply reop
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
     else delete globalThis.window;
   }
-});
-
-test('leaving the Profile tab clears the paste box there', async () => {
-  const { clearField } = await load('core/dom.js');
-  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  const box = { value: 'Rishkaw-30\nCha badam -20' };
-  Object.defineProperty(globalThis, 'document', {
-    configurable: true,
-    value: { querySelector: (sel) => (sel === '#cal-import-text' ? box : null) }
-  });
-  try {
-    assert.equal(clearField('#cal-import-text', { keep: true }), false);
-    assert.equal(box.value, 'Rishkaw-30\nCha badam -20', 'staying on Profile keeps what was pasted');
-
-    assert.equal(clearField('#cal-import-text', { keep: false }), true);
-    assert.equal(box.value, '', 'moving to another tab clears it');
-
-    assert.equal(clearField('#cal-import-text'), false, 'an already-empty box needs no work');
-    assert.equal(clearField('#nope'), false, 'a missing field is not an error');
-  } finally {
-    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
-    else delete globalThis.document;
-  }
-
-  const fs = require('node:fs');
-  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'js', 'app', 'main.js'), 'utf8');
-  assert.match(
-    main,
-    /clearField\('#cal-import-text', \{ keep: view === 'profile' \}\)/,
-    'the tab switch itself does the clearing'
-  );
 });
