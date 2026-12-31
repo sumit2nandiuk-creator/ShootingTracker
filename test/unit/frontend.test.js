@@ -4517,3 +4517,63 @@ test('a fully added message clears its box, a half-added one keeps the leftovers
   assert.deepEqual(partial.cleared, [], 'nothing is thrown away while something is left to fix');
   assert.deepEqual(partial.reopened, [{ mode: 'entries', text: 'Hh43' }], 'the popup gets the leftovers instead');
 });
+
+test('the inline editor offers the same fields as the New Entry form', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els } = importEls();
+
+  await withImportDocument(els, async () => {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'entries',
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 1, duplicates: 0, updated: 0 },
+            events: [
+              {
+                uid: 'wa-1',
+                status: 'new',
+                title: 'sndn',
+                shoot_date: '2027-01-31',
+                fee: 777,
+                coordinator: 'Simanta da',
+                possibleDuplicate: false,
+                sameDateEntries: []
+              }
+            ],
+            expenses: []
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    card.populate({ coordinators: [{ name: 'Amit da' }, { name: 'Simanta da' }] });
+    await card.previewRawText('31/01 sndn 777', { mode: 'entries' });
+    const html = els['#cal-import-list'].innerHTML;
+
+    // the five fields the New Entry form shows first, in its order
+    const order = ['Title *', 'Date *', 'Expected Income (₹)', 'Coordinator', 'Status'];
+    let cursor = -1;
+    for (const label of order) {
+      const at = html.indexOf(`<label>${label}</label>`);
+      assert.ok(at > cursor, `${label} comes after the field before it`);
+      cursor = at;
+    }
+
+    assert.match(html, /<select data-edit-field="coordinator">/, 'coordinator is a picker, not a bare text box');
+    assert.match(html, /— none —/, 'with a way to clear it');
+    assert.match(html, /value="Simanta da" selected/, 'and the event\'s own coordinator chosen');
+    assert.match(html, /<option value="Amit da"/, 'the account\'s coordinators are offered too');
+    assert.match(html, /<select data-edit-field="status">/);
+
+    // everything else sits under More Details
+    const details = html.slice(html.indexOf('class="field span-2 more-details"'));
+    for (const label of ['Start Time', 'End Time', 'End Date', 'Venue', 'Notes']) {
+      assert.ok(details.includes(`<label>${label}</label>`), `${label} lives under More Details`);
+    }
+    assert.match(details, /<summary>More Details<\/summary>/);
+  });
+});
