@@ -29,7 +29,6 @@ export class EntryChooser {
       this.close();
       this.actions.newExpense();
     });
-    this.text?.addEventListener('input', () => this.syncPasteButton());
     this.pasteButton?.addEventListener('click', () => this.previewPasted());
     $$('#choose-entry-modal [data-close]').forEach((button) =>
       button.addEventListener('click', () => this.close())
@@ -39,32 +38,33 @@ export class EntryChooser {
     });
   }
 
-  /** The "Read pasted message" button is only live once something is pasted. */
-  syncPasteButton() {
-    if (!this.pasteButton) return;
-    this.pasteButton.disabled = !this.pastedText();
-  }
-
   pastedText() {
     return String(this.text?.value || '').trim();
   }
 
-  /** Hand the pasted message to the import preview, which opens over this popup. */
+  /**
+   * Hand the pasted message to the import preview, which opens over this popup.
+   *
+   * The button is always live — its colour says so — and an empty tap asks for
+   * the text instead of doing nothing at all.
+   */
   previewPasted() {
     const raw = this.pastedText();
     if (!raw) {
-      this.syncPasteButton();
+      // no autofocus: on a phone the keyboard would cover the Income / Expense
+      // buttons that are the whole point of this popup
+      if (this.actions && typeof this.actions.notifyError === 'function') {
+        this.actions.notifyError('Paste a message first, or tap Income / Expense below.');
+      }
       return;
     }
     if (this.text) this.text.value = ''; // the text lives on in the preview
-    this.syncPasteButton();
     this.close();
     this.actions.previewPastedMessage(raw);
   }
 
   open() {
     openOverlay(this.modal);
-    this.syncPasteButton();
   }
 
   close() {
