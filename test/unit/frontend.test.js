@@ -4892,3 +4892,51 @@ test('the "viewing as" banner is one slim line: whose data, and the way back', (
   assert.match(banner, /padding:\s*5px 14px/, 'compact padding');
   assert.match(banner, /min-height:\s*34px/);
 });
+
+test('the app is locked to one scale', async () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const login = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'login.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+  const main = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'js', 'app', 'main.js'), 'utf8');
+
+  for (const [page, source] of [['index.html', html], ['login.html', login]]) {
+    const meta = source.match(/<meta name="viewport" content="([^"]+)"/);
+    assert.ok(meta, `${page} has a viewport tag`);
+    assert.match(meta[1], /user-scalable=no/, `${page} refuses pinch zoom`);
+    assert.match(meta[1], /maximum-scale=1/, `${page} caps the scale at 1`);
+    assert.match(meta[1], /width=device-width/);
+  }
+
+  const reset = css.slice(0, css.indexOf(':root {'));
+  assert.match(reset, /html \{[^}]*touch-action:\s*pan-x pan-y/, 'touch-action rules out pinch and double-tap zoom');
+  assert.match(reset, /-webkit-text-size-adjust:\s*100%/, 'and no text inflation either');
+  assert.match(main, /lockZoom\(\)/, 'main.js installs the iOS gesture guard');
+
+  // the guard itself
+  const { lockZoom } = await load('core/zoom-lock.js');
+  const fired = [];
+  const doc = {
+    addEventListener(type, handler) { fired.push(['add', type]); },
+    removeEventListener(type) { fired.push(['remove', type]); }
+  };
+  const unlock = lockZoom(doc);
+  const types = fired.filter(([kind]) => kind === 'add').map(([, type]) => type);
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend', 'touchmove', 'dblclick']) {
+    assert.ok(types.includes(type), `${type} is watched`);
+  }
+  unlock();
+  assert.ok(fired.some(([kind, type]) => kind === 'remove' && type === 'touchmove'), 'and can be undone');
+
+  // two fingers down is cancelled, one finger scrolls
+  let prevented = 0;
+  const listeners = {};
+  lockZoom({ addEventListener(type, handler) { listeners[type] = handler; }, removeEventListener() {} });
+  const event = (touches) => ({ touches, preventDefault: () => (prevented += 1) });
+  listeners.touchmove(event([{}, {}]));
+  assert.equal(prevented, 1, 'a pinch is cancelled');
+  listeners.touchmove(event([{}]));
+  assert.equal(prevented, 1, 'a normal scroll is left alone');
+  listeners.gesturestart(event([]));
+  assert.equal(prevented, 2, 'iOS gesture events are cancelled too');
+});
