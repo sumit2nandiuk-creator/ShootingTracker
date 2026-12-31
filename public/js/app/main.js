@@ -347,6 +347,7 @@ class Application {
     this.filterBar.populate(meta);
     this.shootForm.populate(meta);
     this.calendar.populate(meta);
+    this.calendarImport.populate(meta);
     this.#populatePdfPickers(meta);
   }
 

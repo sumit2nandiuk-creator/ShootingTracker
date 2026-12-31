@@ -18,6 +18,7 @@ export class CalendarImportCard {
     this.previewState = null; // { events, expenses, counts, unrecognizedLines, fromDate, icsContent, scheduleText, sourceLanguage }
     this.previewToken = 0; // bumped when the sheet is dismissed, so a slow reply cannot reopen it
     this.edits = new Map(); // uid -> user-edited override fields
+    this.coordinators = []; // names offered by the Coordinator picker
     this.expandedUids = new Set();
   }
 
@@ -197,6 +198,17 @@ export class CalendarImportCard {
       if (seq !== this.loadSeq) return;
       this.#notifyError(`Calendar import: ${error.message}`);
     }
+  }
+
+  /**
+   * The Coordinator select offers the same names the New Entry form offers.
+   *
+   * @param {{ coordinators?: Array<{ name: string }> }} meta from `/api/meta`
+   */
+  populate(meta) {
+    this.coordinators = (meta && Array.isArray(meta.coordinators) ? meta.coordinators : [])
+      .map((item) => (typeof item === 'string' ? item : item && item.name))
+      .filter(Boolean);
   }
 
   render(status) {
@@ -538,6 +550,19 @@ export class CalendarImportCard {
           dupNote = `<span class="cal-import-dup-note${isFileDup ? ' is-file' : ''}">${prefix}${matchedTitle}${reason}</span>`;
         }
         const statusValue = eff.status || 'planned';
+    // the same coordinator names the New Entry form offers, plus this event's
+    // own name if it is not in the list yet
+    const coordinatorOptions = (current) => {
+      const names = [...(this.coordinators || [])];
+      if (current && !names.includes(current)) names.push(current);
+      names.sort((a, b) => a.localeCompare(b));
+      return [
+        `<option value="" ${current ? '' : 'selected'}>— none —</option>`,
+        ...names.map(
+          (name) => `<option value="${escapeHtml(name)}" ${name === current ? 'selected' : ''}>${escapeHtml(name)}</option>`
+        )
+      ].join('');
+    };
         return `
           <div class="cal-import-row${event.possibleDuplicate ? ' is-dup' : ''}${isPast ? ' is-past' : ''}" data-uid="${uidAttr}">
             <div class="cal-import-row-main">
@@ -565,50 +590,57 @@ export class CalendarImportCard {
               </div>
             </div>
             <div class="cal-import-edit-panel" data-edit-panel ${isExpanded ? '' : 'hidden'}>
-              <div class="cal-import-edit-grid">
-                <div class="cal-import-edit-field span-2">
-                  <label>Title</label>
-                  <input type="text" data-edit-field="title" value="${escapeHtml(eff.title || '')}" maxlength="240" autocomplete="off" />
+              <div class="form-grid cal-import-edit-form">
+                <div class="field span-2">
+                  <label>Title *</label>
+                  <input type="text" data-edit-field="title" value="${escapeHtml(eff.title || '')}" maxlength="240" autocomplete="off" placeholder="Entry title" />
                 </div>
-                <div class="cal-import-edit-field">
-                  <label>Date</label>
+                <div class="field">
+                  <label>Date *</label>
                   <input type="date" data-edit-field="shoot_date" value="${escapeHtml(eff.shoot_date || '')}" />
                 </div>
-                <div class="cal-import-edit-field">
-                  <label>Payment Amount (₹)</label>
+                <div class="field">
+                  <label>Expected Income (₹)</label>
                   <input type="number" min="0" step="0.01" inputmode="decimal" data-edit-field="fee" value="${escapeHtml(eff.fee === undefined || eff.fee === null ? '' : String(eff.fee))}" placeholder="${event.status === 'updated' ? 'Leave blank to keep' : '0'}" />
                 </div>
-                <div class="cal-import-edit-field">
-                  <label>Start time</label>
-                  <input type="time" data-edit-field="start_time" value="${escapeHtml(eff.start_time || '')}" />
+                <div class="field">
+                  <label>Coordinator</label>
+                  <select data-edit-field="coordinator">
+                    ${coordinatorOptions(eff.coordinator || '')}
+                  </select>
                 </div>
-                <div class="cal-import-edit-field">
-                  <label>End time</label>
-                  <input type="time" data-edit-field="end_time" value="${escapeHtml(eff.end_time || '')}" />
-                </div>
-                <div class="cal-import-edit-field">
-                  <label>Venue</label>
-                  <input type="text" data-edit-field="venue" value="${escapeHtml(eff.venue || '')}" maxlength="240" placeholder="Venue / location" autocomplete="off" />
-                </div>
-                <div class="cal-import-edit-field">
-                  <label>End date (optional)</label>
-                  <input type="date" data-edit-field="end_date" value="${escapeHtml(eff.end_date || '')}" />
-                </div>
-                <div class="cal-import-edit-field">
-                  <label>Coordinator (optional)</label>
-                  <input type="text" data-edit-field="coordinator" value="${escapeHtml(eff.coordinator || '')}" maxlength="240" placeholder="Coordinator name" autocomplete="off" />
-                </div>
-                <div class="cal-import-edit-field">
+                <div class="field">
                   <label>Status</label>
                   <select data-edit-field="status">
                     <option value="planned" ${statusValue === 'planned' ? 'selected' : ''}>Planned</option>
                     <option value="completed" ${statusValue === 'completed' ? 'selected' : ''}>Completed</option>
                   </select>
                 </div>
-                <div class="cal-import-edit-field span-2">
-                  <label>Notes</label>
-                  <input type="text" data-edit-field="notes" value="${escapeHtml(eff.notes || '')}" maxlength="4000" placeholder="Notes" autocomplete="off" />
-                </div>
+                <details class="field span-2 more-details" data-edit-more>
+                  <summary>More Details</summary>
+                  <div class="sub-grid">
+                    <div class="field">
+                      <label>Start Time</label>
+                      <input type="time" data-edit-field="start_time" value="${escapeHtml(eff.start_time || '')}" />
+                    </div>
+                    <div class="field">
+                      <label>End Time</label>
+                      <input type="time" data-edit-field="end_time" value="${escapeHtml(eff.end_time || '')}" />
+                    </div>
+                    <div class="field">
+                      <label>End Date</label>
+                      <input type="date" data-edit-field="end_date" value="${escapeHtml(eff.end_date || '')}" />
+                    </div>
+                    <div class="field">
+                      <label>Venue</label>
+                      <input type="text" data-edit-field="venue" value="${escapeHtml(eff.venue || '')}" maxlength="240" placeholder="Hall / studio" autocomplete="off" />
+                    </div>
+                    <div class="field span-2">
+                      <label>Notes</label>
+                      <textarea rows="2" data-edit-field="notes" maxlength="4000" placeholder="Notes">${escapeHtml(eff.notes || '')}</textarea>
+                    </div>
+                  </div>
+                </details>
               </div>
               <div class="cal-import-edit-foot">
                 <button type="button" class="btn btn-primary" data-edit-toggle>Done</button>
@@ -647,9 +679,9 @@ export class CalendarImportCard {
   #effectiveEvent(baseEvent) {
     const override = this.edits.get(baseEvent.uid);
     if (!override) {
-      // the parsed payment (a price written on the line) must reach the row —
-      // blanking it here is why 31/01 djdj 7000 showed no amount
-      return { ...baseEvent, coordinator: '', status: baseEvent.status || 'planned' };
+      // the row shows what the parser found (payment, coordinator); the sheet
+      // only sends fields the user actually touched
+      return { ...baseEvent, status: baseEvent.status || 'planned' };
     }
     return {
       ...baseEvent,
@@ -688,7 +720,7 @@ export class CalendarImportCard {
       start_time: baseEvent.start_time || '',
       end_time: baseEvent.end_time || '',
       venue: baseEvent.venue || '',
-      coordinator: '',
+      coordinator: baseEvent.coordinator || '',
       fee: '',
       status: 'planned',
       notes: baseEvent.notes || ''
