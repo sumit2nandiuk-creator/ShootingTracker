@@ -2761,7 +2761,17 @@ test('CalendarImportCard.previewRawText can be driven from the + chooser', async
     '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
     '#cal-import-expense-summary': { textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-expense-list': {
       innerHTML: '',
       querySelectorAll(selector) {
@@ -2890,7 +2900,7 @@ test('an expense row is two slim lines: name + amount, then date + origin', asyn
     'the save button stays reachable while the list scrolls');
 });
 
-test('an expenses-only preview hides the entry controls', async () => {
+test('an expenses-only preview hides the entry controls and adds from the footer', async () => {
   const { CalendarImportCard } = await load('ui/calendar-import-card.js');
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -2907,7 +2917,17 @@ test('an expenses-only preview hides the entry controls', async () => {
     '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
     '#cal-import-expense-summary': { textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-expense-list': {
       innerHTML: '',
       querySelectorAll(selector) {
@@ -2957,7 +2977,12 @@ test('an expenses-only preview hides the entry controls', async () => {
     const card = new CalendarImportCard({ api, actions: { notify() {}, notifyError() {}, dataChanged() {} } });
     await card.previewRawText('Expenses today\nKfc - 154');
     assert.equal(els['.cal-import-select-bar'].hidden, true, 'Select all / Clear mean nothing without entries');
-    assert.equal(els['#btn-cal-import-apply'].hidden, true, 'nothing to import as an entry');
+    assert.equal(
+      els['#btn-cal-import-apply'].hidden,
+      false,
+      'the footer button stays — it adds the expenses instead of importing entries'
+    );
+    assert.equal(els['#btn-cal-import-apply'].textContent, 'Add 1 Expense');
     assert.equal(els['#btn-cal-import-add-expenses'].hidden, false);
     assert.equal(els['#btn-cal-import-add-expenses'].textContent, 'Add 1 Expense');
 
@@ -2997,7 +3022,17 @@ test('reading a pasted message shows a spinner, and Add Expenses is live afterwa
     '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
     '#cal-import-expense-summary': { textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-expense-list': {
       innerHTML: '',
       querySelectorAll(selector) {
@@ -3090,7 +3125,17 @@ test('a failed read closes the sheet and keeps the text for another try', async 
     '#cal-import-unparsed': { hidden: true, innerHTML: '' },
     '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-modal': {
       classList: {
         values: new Set(['hidden']),
@@ -3244,7 +3289,17 @@ test('reading a pasted message shows a spinner, and Add Expenses is live afterwa
     '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
     '#cal-import-expense-summary': { textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-expense-list': {
       innerHTML: '',
       querySelectorAll(selector) {
@@ -3337,7 +3392,17 @@ test('a failed read closes the sheet and keeps the text for another try', async 
     '#cal-import-unparsed': { hidden: true, innerHTML: '' },
     '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-modal': {
       classList: {
         values: new Set(['hidden']),
@@ -3595,7 +3660,17 @@ test('the preview keeps to the box it came from and says so', async () => {
     '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
     '#cal-import-expenses': { hidden: true },
     '#cal-import-expense-summary': { textContent: '' },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '#cal-import-expense-list': { innerHTML: '', querySelectorAll: () => [] },
     '.cal-import-select-bar': { hidden: false },
     '#cal-import-modal': {
@@ -3771,7 +3846,17 @@ test('a payment written on the line reaches the preview row', async () => {
     '#cal-import-unparsed': { hidden: true, innerHTML: '' },
     '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: '' },
     '#cal-import-expenses': { hidden: true },
-    '#cal-import-list': { innerHTML: '', querySelectorAll: () => [] },
+    '#cal-import-list': {
+      innerHTML: '',
+      querySelectorAll(selector) {
+        if (selector !== 'input.cal-exp-check:checked') return [];
+        return [...String(this.innerHTML).matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+          checked: true,
+          dataset: { expUid: m[1] },
+          closest: () => ({ dataset: { expUid: m[1] } })
+        }));
+      }
+    },
     '.cal-import-select-bar': { hidden: false },
     '#cal-import-modal': {
       classList: {
@@ -3839,4 +3924,368 @@ test('a payment written on the line reaches the preview row', async () => {
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
     else delete globalThis.window;
   }
+});
+
+// --- the sheet after a read: rows where the user can see them, and the way out
+
+const importHost = () => ({
+  innerHTML: '',
+  querySelectorAll(selector) {
+    const html = String(this.innerHTML);
+    if (selector === 'input.cal-exp-check:checked') {
+      return [...html.matchAll(/class="cal-exp-check" data-exp-uid="([^"]+)"/g)].map((m) => ({
+        checked: true,
+        dataset: { expUid: m[1] },
+        closest: () => ({
+          dataset: { expUid: m[1] },
+          classList: { add() {} },
+          querySelector: () => null
+        })
+      }));
+    }
+    if (selector === 'input.cal-import-check:checked') {
+      return [...html.matchAll(/class="cal-import-check" data-uid="([^"]+)"/g)].map((m) => ({
+        checked: true,
+        dataset: { uid: m[1] }
+      }));
+    }
+    return [];
+  }
+});
+
+const withImportDocument = (els, run) =>
+  (async () => {
+    const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+        body: { classList: { add() {}, remove() {}, toggle() {} } },
+        createElement: () => ({
+          className: '',
+          id: '',
+          setAttribute() {},
+          set innerHTML(value) { this.html = value; },
+          get innerHTML() { return this.html || ''; },
+          remove() { this.removed = true; }
+        }),
+        querySelector: (sel) => els[sel] || null,
+        querySelectorAll: () => []
+      }
+    });
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { matchMedia: () => ({ matches: true }) }
+    });
+    try {
+      await run();
+    } finally {
+      if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+      else delete globalThis.document;
+      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+      else delete globalThis.window;
+    }
+  })();
+
+const importEls = () => {
+  const modal = {
+    classList: {
+      values: new Set(),
+      add(v) { this.values.add(v); },
+      remove(v) { this.values.delete(v); },
+      contains(v) { return this.values.has(v); }
+    }
+  };
+  const sheet = { appended: [], appendChild(node) { this.appended.push(node); } };
+  modal.querySelector = (sel) => (sel === '.modal' ? sheet : null);
+  return {
+    els: {
+      '.cal-import-select-bar': { hidden: false },
+      '#cal-import-modal-title': { textContent: '' },
+      '#cal-import-summary': { textContent: '' },
+      '#cal-import-unparsed': { hidden: true, innerHTML: '' },
+      '#cal-import-expenses': { hidden: true },
+      '#cal-import-expense-list': importHost(),
+      '#cal-import-expense-summary': { textContent: '' },
+      '#btn-cal-import-add-expenses': { disabled: true, hidden: false, textContent: 'Add Expenses' },
+      '#btn-cal-import-apply': { disabled: true, hidden: false, textContent: 'Import Selected' },
+      '#cal-import-list': importHost(),
+      '#cal-import-modal': modal
+    },
+    sheet
+  };
+};
+
+test('an expenses-only read puts its rows in the list, not behind an empty note', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els, sheet } = importEls();
+
+  await withImportDocument(els, async () => {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'expenses',
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 0, duplicates: 0, updated: 0, expenses: 2 },
+            events: [],
+            expenses: [
+              { uid: 'e1', details: 'Ghh', expense_date: '2026-12-31', amount: 43, warnings: [] },
+              { uid: 'e2', details: 'Hhg', expense_date: '2026-12-31', amount: 45, warnings: [] }
+            ]
+          };
+        }
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged() {} }
+    });
+
+    await card.previewRawText('Ghh 43\nHhg 45', { mode: 'expenses' });
+
+    assert.match(els['#cal-import-list'].innerHTML, /data-exp-uid="e1"/, 'the expense rows are in the list');
+    assert.match(els['#cal-import-list'].innerHTML, /Ghh/);
+    assert.doesNotMatch(
+      els['#cal-import-list'].innerHTML,
+      /No new entries in this message/,
+      'no note pointing at rows that are not on screen'
+    );
+    assert.equal(els['#cal-import-expenses'].hidden, true, 'the duplicate block stays folded away');
+    assert.equal(els['#btn-cal-import-apply'].textContent, 'Add 2 Expenses', 'the footer button does the work');
+    assert.equal(sheet.appended.length, 0);
+  });
+});
+
+test('a finished entry import ticks, closes and goes home', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els, sheet } = importEls();
+  const left = { homes: 0, reopened: [] };
+  const calls = [];
+
+  await withImportDocument(els, async () => {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'entries',
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 1, duplicates: 0, updated: 0 },
+            events: [
+              {
+                uid: 'wa-1',
+                status: 'new',
+                title: 'djdj',
+                shoot_date: '2027-01-31',
+                possibleDuplicate: false,
+                sameDateEntries: []
+              }
+            ],
+            expenses: []
+          };
+        },
+        async applyCalendarImport(payload) {
+          calls.push({ payload, buttonHtml: els['#btn-cal-import-apply'].innerHTML });
+          return { added: 1, updated: 0, configured: false, sourceUrl: null, lastSyncedAt: null, lastSummary: {} };
+        }
+      },
+      actions: {
+        notify() {},
+        notifyError() {},
+        dataChanged: async () => {},
+        goHome: () => { left.homes += 1; },
+        reopenPasteChooser: (arg) => left.reopened.push(arg)
+      }
+    });
+
+    await card.previewRawText('31/01 djdj 7000', { mode: 'entries' });
+    await card.applySelected();
+  });
+
+  assert.equal(calls.length, 1, 'the import was sent once');
+  assert.match(calls[0].buttonHtml, /cal-import-spinner/, 'a loader shows while the entries are being written');
+  assert.equal(sheet.appended.length, 1, 'a tick is drawn over the sheet');
+  assert.match(sheet.appended[0].html, /cal-import-tick/, 'the tick is the drawn checkmark');
+  assert.deepEqual(left.reopened, [], 'nothing was left unread, so no popup comes back');
+  assert.equal(left.homes, 1, 'and the app goes home');
+});
+
+test('a partial import comes back to the + popup carrying only the lines it could not read', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els } = importEls();
+  const left = { homes: 0, reopened: [] };
+
+  await withImportDocument(els, async () => {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'entries',
+            sourceLanguage: 'en',
+            unrecognizedLines: [
+              { lineNumber: 2, text: 'Hh43', reason: 'Just an amount' },
+              { lineNumber: 3, text: 'Hhg 45', reason: 'No date found' }
+            ],
+            counts: { new: 1, duplicates: 0, updated: 0 },
+            events: [
+              {
+                uid: 'wa-1',
+                status: 'new',
+                title: 'djdj',
+                shoot_date: '2027-01-31',
+                possibleDuplicate: false,
+                sameDateEntries: []
+              }
+            ],
+            expenses: []
+          };
+        },
+        async applyCalendarImport() {
+          return { added: 1, updated: 0, configured: false, sourceUrl: null, lastSyncedAt: null, lastSummary: {} };
+        }
+      },
+      actions: {
+        notify() {},
+        notifyError() {},
+        dataChanged: async () => {},
+        goHome: () => { left.homes += 1; },
+        reopenPasteChooser: (arg) => left.reopened.push(arg)
+      }
+    });
+
+    await card.previewRawText('31/01 djdj 7000\nHh43\nHhg 45', { mode: 'entries' });
+    await card.applySelected();
+  });
+
+  assert.equal(left.homes, 0, 'a half-done import does not jump home');
+  assert.equal(left.reopened.length, 1, 'the + popup comes back');
+  assert.equal(left.reopened[0].mode, 'entries', 'in the same box it was read from');
+  assert.equal(left.reopened[0].text, 'Hh43\nHhg 45', 'holding only the text that was left behind');
+});
+
+test('the + popup can be reopened with one box already filled', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const modal = {
+    classList: {
+      values: new Set(['hidden']),
+      add(v) { this.values.add(v); },
+      remove(v) { this.values.delete(v); },
+      contains(v) { return this.values.has(v); }
+    },
+    addEventListener() {}
+  };
+  const shoot = { value: 'old shooting text' };
+  const expense = { value: '' };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) =>
+        sel === '#choose-entry-modal'
+          ? modal
+          : sel === '#choose-entry-shoot-text'
+            ? shoot
+            : sel === '#choose-entry-expense-text'
+              ? expense
+              : null,
+      querySelectorAll: () => []
+    }
+  });
+  try {
+    const chooser = new EntryChooser({ actions: { notifyError() {} } });
+
+    chooser.openWith('expense', 'Kfc');
+    assert.equal(expense.value, 'Kfc', 'the expense box takes the text');
+    assert.equal(shoot.value, 'old shooting text', 'the other box is left alone');
+    assert.equal(modal.classList.contains('hidden'), false, 'and the popup is on screen');
+
+    chooser.close();
+    chooser.openWith('shoot', 'Hh43\nHhg 45');
+    assert.equal(shoot.value, 'Hh43\nHhg 45');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+  }
+});
+
+test('the two paste boxes are tinted: green for entries, red for expenses', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+
+  assert.match(html, /class="choose-entry-paste shoot"[\s\S]{0,260}id="choose-entry-shoot-text"/);
+  assert.match(html, /class="choose-entry-paste expense"[\s\S]{0,260}id="choose-entry-expense-text"/);
+
+  const shootRule = css.slice(css.indexOf('.choose-entry-paste.shoot {'), css.indexOf('.choose-entry-paste.shoot {') + 200);
+  assert.match(shootRule, /rgba\(34,\s*197,\s*94/, 'a green wash on the shooting box');
+  const expenseRule = css.slice(css.indexOf('.choose-entry-paste.expense {'), css.indexOf('.choose-entry-paste.expense {') + 200);
+  assert.match(expenseRule, /rgba\(239,\s*68,\s*68/, 'a red wash on the expense box');
+});
+
+test('the footer button adds an expenses-only read through the expense API', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els } = importEls();
+  const created = [];
+  const left = { homes: 0, reopened: [] };
+  let notices = [];
+
+  await withImportDocument(els, async () => {
+    // the rows carry their editable fields, like the real ones
+    const rowHtml = () =>
+      '<div class="cal-import-exp-row" data-exp-row>' +
+      '<input type="checkbox" class="cal-exp-check" data-exp-uid="e1" checked>' +
+      '<input data-exp-field="details" value="Ghh">' +
+      '<input data-exp-field="expense_date" value="2026-12-31">' +
+      '<input data-exp-field="amount" value="43">' +
+      '</div>';
+    els['#cal-import-list'].querySelectorAll = (selector) => {
+      if (selector !== 'input.cal-exp-check:checked') return [];
+      const row = {
+        classList: { add() {} },
+        querySelector(sel) {
+          const field = sel.match(/\[data-exp-field="([^"]+)"\]/);
+          if (!field) return null;
+          return { value: { details: 'Ghh', expense_date: '2026-12-31', amount: '43' }[field[1]] };
+        }
+      };
+      return [{ checked: true, dataset: { expUid: 'e1' }, closest: () => row }];
+    };
+
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'expenses',
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 0, duplicates: 0, updated: 0, expenses: 1 },
+            events: [],
+            expenses: [{ uid: 'e1', details: 'Ghh', expense_date: '2026-12-31', amount: 43, warnings: [] }]
+          };
+        },
+        async createExpense(payload) {
+          created.push(payload);
+          return {};
+        }
+      },
+      actions: {
+        notify: (message) => notices.push(message),
+        notifyError() {},
+        dataChanged: async () => {},
+        goHome: () => { left.homes += 1; },
+        reopenPasteChooser: (arg) => left.reopened.push(arg)
+      }
+    });
+
+    els['#cal-import-list'].innerHTML = rowHtml();
+    await card.previewRawText('Ghh 43', { mode: 'expenses' });
+    await card.applySelected();
+  });
+
+  assert.deepEqual(created, [{ details: 'Ghh', expense_date: '2026-12-31', amount: 43 }], 'saved once');
+  assert.ok(notices.includes('Added 1 expense.'), 'and said so');
+  assert.equal(left.homes, 1, 'then home');
+  assert.deepEqual(left.reopened, []);
 });

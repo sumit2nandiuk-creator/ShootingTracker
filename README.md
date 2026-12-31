@@ -38,7 +38,11 @@ that adds a shoot from anywhere.
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable
   description, date and amount, each entry has the usual inline editor, and nothing is saved until you
-  confirm. Lines it cannot place are listed with the reason instead of being guessed at. The vocabulary
+  confirm: the button shows a spinner while the server writes, then a green tick, and the sheet leaves —
+  for Home when everything went in, or back to the **+** popup holding only the lines that could not be
+  read when some of the message was left behind. The shooting box is tinted green and the expense box a
+  soft red, so the box being typed into is obvious before the label is read. Lines it cannot place are
+  listed with the reason instead of being guessed at. The vocabulary
   lives in one object — `MESSAGE_RULES` in `server/domain/message-parser.js` — so a new word someone types
   is a one-line change plus a test case. A bare **name and price** counts too: `Bubu 30`, `Kfc - 154`,
   `Cha badam 20` are all expenses without needing a keyword.

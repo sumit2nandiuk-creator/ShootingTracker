@@ -418,10 +418,13 @@ export class CalendarImportCard {
 
     // A message that only carried expenses has no entries to select or import:
     // hide those controls so the rows get the whole screen.
+    const expenseItems = this.previewState?.expenses || [];
+    // a message that only carried expenses still needs its action button
+    const expenseOnlyPreview = actionable.length === 0 && expenseItems.length > 0;
     const selectBar = $('.cal-import-select-bar');
     if (selectBar) selectBar.hidden = actionable.length === 0;
     const applyBtn = $('#btn-cal-import-apply');
-    if (applyBtn) applyBtn.hidden = actionable.length === 0;
+    if (applyBtn) applyBtn.hidden = actionable.length === 0 && !expenseOnlyPreview;
 
     const summaryEl = $('#cal-import-summary');
     if (summaryEl) {
@@ -460,17 +463,23 @@ export class CalendarImportCard {
     }
 
     this.#renderUnparsed(unrecognizedLines);
-    this.#renderExpenses(this.previewState?.expenses || []);
+    // Entries and expenses together: entries in the list, expenses in the block
+    // above it. Expenses on their own: the rows go straight into the list, so
+    // the sheet never shows a note that points at rows which are not there.
+    this.#renderExpenses(actionable.length ? expenseItems : []);
 
     const listEl = $('#cal-import-list');
     if (!listEl) return;
+    if (actionable.length === 0 && expenseItems.length) {
+      listEl.innerHTML = expenseItems.map((expense) => CalendarImportCard.expenseRowHtml(expense)).join('');
+      this.#syncExpenseButton();
+      this.#syncApplyCount();
+      return;
+    }
     if (!actionable.length) {
-      const expenseCount = (this.previewState?.expenses || []).length;
       const expenseOnly = this.previewState?.mode === 'expenses';
       const entryOnly = this.previewState?.mode === 'entries';
-      if (expenseCount) {
-        listEl.innerHTML = `<p class="cal-import-empty muted small">No new entries in this message — the ${expenseCount === 1 ? 'expense' : 'expenses'} above ${expenseCount === 1 ? 'is' : 'are'} ready to add.</p>`;
-      } else if (expenseOnly) {
+      if (expenseOnly) {
         listEl.innerHTML = '<p class="cal-import-empty muted small">No expenses found in that message. Check the lines for a name and a price, e.g. “Kfc 154”.</p>';
       } else if (entryOnly) {
         listEl.innerHTML = '<p class="cal-import-empty muted small">No dated entries found in that message. Give each line a date, e.g. “31/12/27 xyz 1000”.</p>';
@@ -787,11 +796,36 @@ export class CalendarImportCard {
   }
 
   #checkedExpenseRows() {
-    const list = $('#cal-import-expense-list');
-    if (!list) return [];
-    return [...list.querySelectorAll('input.cal-exp-check:checked')]
-      .map((input) => input.closest('.cal-import-exp-row'))
-      .filter(Boolean);
+    const rows = [];
+    // the rows sit in their own block when entries share the sheet, and in the
+    // main list when the message carried expenses only
+    for (const selector of ['#cal-import-expense-list', '#cal-import-list']) {
+      const host = $(selector);
+      if (!host || typeof host.querySelectorAll !== 'function') continue;
+      for (const input of host.querySelectorAll('input.cal-exp-check:checked')) {
+        const row = typeof input.closest === 'function' ? input.closest('.cal-import-exp-row') : null;
+        if (row && !rows.includes(row)) rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  /** Only expenses on the table — nothing left to import as an entry. */
+  #isExpensesOnly() {
+    const actionable = (this.previewState?.events || []).filter(
+      (event) => event.status === 'new' || event.status === 'updated'
+    );
+    return actionable.length === 0;
+  }
+
+  /** Swap a button's label for a spinner while the server works. */
+  #markWorking(label) {
+    for (const id of ['btn-cal-import-apply', 'btn-cal-import-add-expenses']) {
+      const button = $(`#${id}`);
+      if (!button || button.hidden) continue;
+      button.innerHTML = `<span class="cal-import-spinner sm" aria-hidden="true"></span><span>${label}</span>`;
+      if (button.dataset) button.dataset.working = '1';
+    }
   }
 
   /**
@@ -803,6 +837,9 @@ export class CalendarImportCard {
     if (this.busy) return;
     const rows = this.#checkedExpenseRows();
     if (!rows.length) return;
+    // expenses on their own leave the sheet when the last one is saved; a
+    // mixed message stays open for the entries below
+    const expensesOnly = this.#isExpensesOnly();
 
     const payloads = [];
     for (const row of rows) {
@@ -825,6 +862,7 @@ export class CalendarImportCard {
     }
 
     this.#setBusy(true);
+    this.#markWorking('Adding…');
     let added = 0;
     let failed = 0;
     try {
@@ -839,17 +877,24 @@ export class CalendarImportCard {
           failed += 1;
         }
       }
-      if (added) {
-        this.#notify(`Added ${added} expense${added === 1 ? '' : 's'}.`);
-        if (this.actions && typeof this.actions.dataChanged === 'function') {
-          await this.actions.dataChanged({ reloadMeta: false });
-        }
-      }
       if (failed) this.#notifyError(`${failed} expense${failed === 1 ? '' : 's'} could not be saved. Try again.`);
       if (!failed) {
         const block = $('#cal-import-expenses');
         if (block) block.hidden = true;
         if (this.previewState) this.previewState.expenses = [];
+        if (expensesOnly) {
+          await this.#finishAndLeave({
+            message: added ? `Added ${added} expense${added === 1 ? '' : 's'}.` : 'No expenses were added.',
+            tick: 'Added'
+          });
+          return;
+        }
+        if (added) {
+          this.#notify(`Added ${added} expense${added === 1 ? '' : 's'}.`);
+          if (this.actions && typeof this.actions.dataChanged === 'function') {
+            await this.actions.dataChanged({ reloadMeta: false });
+          }
+        }
       }
     } finally {
       this.#setBusy(false);
@@ -875,6 +920,13 @@ export class CalendarImportCard {
   #syncApplyCount() {
     const btn = $('#btn-cal-import-apply');
     if (!btn) return;
+    const hasExpenses = (this.previewState?.expenses || []).length > 0;
+    if (hasExpenses && this.#isExpensesOnly()) {
+      const rows = this.#checkedExpenseRows().length;
+      btn.disabled = rows === 0 || this.busy;
+      btn.textContent = rows ? `Add ${rows} Expense${rows === 1 ? '' : 's'}` : 'Add Expenses';
+      return;
+    }
     const count = this.#selectedUids().length;
     btn.disabled = count === 0 || this.busy;
     btn.textContent = count ? `Import Selected (${count})` : 'Import Selected';
@@ -882,6 +934,10 @@ export class CalendarImportCard {
 
   async applySelected() {
     if (this.busy || !this.previewState) return;
+    // nothing to import as an entry: the footer button adds the expenses
+    if ((this.previewState.expenses || []).length && this.#isExpensesOnly()) {
+      return this.addExpenses();
+    }
     const selectedUids = this.#selectedUids();
     if (!selectedUids.length) return;
 
@@ -922,6 +978,7 @@ export class CalendarImportCard {
 
     this.#setBusy(true);
     this.#syncApplyCount();
+    this.#markWorking('Importing…');
     try {
       const payload = {
         selectedUids,
@@ -939,21 +996,74 @@ export class CalendarImportCard {
         lastSummary: result.lastSummary
       };
       this.render(this.status);
-      cancelOverlayClose($('#cal-import-modal'));
-      this.closePreview();
       const parts = [];
       if (result.added) parts.push(`${result.added} added`);
       if (result.updated) parts.push(`${result.updated} updated`);
-      this.#notify(parts.length ? `Calendar imported: ${parts.join(', ')}.` : 'No changes were needed.');
-      if (this.actions && typeof this.actions.dataChanged === 'function') {
-        await this.actions.dataChanged();
+      if ((this.previewState?.expenses || []).length) {
+        // a mixed message: the entries are in, but the expenses still need
+        // their own tap, so the sheet stays open rather than losing them
+        this.#notify(parts.length ? `Calendar imported: ${parts.join(', ')}.` : 'No changes were needed.');
+        this.#syncApplyCount();
+        return;
       }
+      await this.#finishAndLeave({
+        message: parts.length ? `Calendar imported: ${parts.join(', ')}.` : 'No changes were needed.'
+      });
     } catch (error) {
       this.#notifyError(error.message);
     } finally {
       this.#setBusy(false);
       this.#syncApplyCount();
     }
+  }
+
+  /**
+   * Everything went in: a green tick, then out of the sheet — home when the
+   * whole message was read, back to the + popup carrying only the lines that
+   * could not be read when some of it was left behind.
+   */
+  async #finishAndLeave({ message = '', tick = 'Added' } = {}) {
+    const leftovers = (this.previewState?.unrecognizedLines || [])
+      .map((line) => String(line.text || '').trim())
+      .filter(Boolean);
+    const mode = this.previewState?.mode || 'both';
+    if (message) this.#notify(message);
+    await this.#showSuccessTick(tick);
+    cancelOverlayClose($('#cal-import-modal'));
+    this.closePreview();
+    if (this.actions && typeof this.actions.dataChanged === 'function') {
+      await this.actions.dataChanged();
+    }
+    // let the sheet finish sliding away before the next layer opens
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    if (leftovers.length) {
+      if (this.actions && typeof this.actions.reopenPasteChooser === 'function') {
+        this.actions.reopenPasteChooser({ mode, text: leftovers.join('\n') });
+      }
+      return;
+    }
+    if (this.actions && typeof this.actions.goHome === 'function') this.actions.goHome();
+  }
+
+  /** A drawn tick, held just long enough to be seen. */
+  async #showSuccessTick(label = 'Added') {
+    const modal = $('#cal-import-modal');
+    if (!modal) return;
+    const sheet = (modal.querySelector && modal.querySelector('.modal')) || modal;
+    if (!sheet || typeof sheet.appendChild !== 'function') return;
+    const tick = document.createElement('div');
+    tick.className = 'cal-import-success';
+    tick.id = 'cal-import-success';
+    tick.setAttribute('role', 'status');
+    tick.innerHTML =
+      '<svg class="cal-import-tick" viewBox="0 0 52 52" aria-hidden="true">' +
+      '<circle class="cal-import-tick-ring" cx="26" cy="26" r="23" fill="none"/>' +
+      '<path class="cal-import-tick-mark" fill="none" d="M15 27.5l7.5 7.5L37 20"/>' +
+      '</svg>' +
+      `<b>${label}</b>`;
+    sheet.appendChild(tick);
+    await new Promise((resolve) => setTimeout(resolve, 780));
+    tick.remove();
   }
 
   /**

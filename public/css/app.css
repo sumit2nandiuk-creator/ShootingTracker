@@ -2072,8 +2072,23 @@ body.tour-open { overflow: hidden; }
 
 /* Two paste boxes above the income / expense options: one for a shooting
    schedule, one for expenses. */
-.choose-entry-paste { padding: 14px 18px 0; }
-.choose-entry-paste + .choose-entry-paste { padding-top: 10px; }
+/* Two boxes, two colours: shooting entries green, expenses a soft red, so the
+   box you are typing into is obvious before you read its label. */
+.choose-entry-paste {
+  margin: 12px 14px 0;
+  padding: 12px 12px 13px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+}
+.choose-entry-paste + .choose-entry-paste { margin-top: 10px; }
+.choose-entry-paste.shoot {
+  background: rgba(34, 197, 94, .07);
+  border-color: rgba(34, 197, 94, .26);
+}
+.choose-entry-paste.expense {
+  background: rgba(239, 68, 68, .06);
+  border-color: rgba(239, 68, 68, .22);
+}
 .choose-entry-paste-label {
   display: block;
   margin-bottom: 6px;
@@ -2082,6 +2097,12 @@ body.tour-open { overflow: hidden; }
   letter-spacing: .02em;
   color: var(--muted);
 }
+.choose-entry-paste.shoot .choose-entry-paste-label { color: #1a8a4d; }
+.choose-entry-paste.expense .choose-entry-paste-label { color: #c23b3b; }
+.choose-entry-paste.shoot .choose-entry-textarea { background: var(--surface); border-color: rgba(34, 197, 94, .3); }
+.choose-entry-paste.expense .choose-entry-textarea { background: var(--surface); border-color: rgba(239, 68, 68, .26); }
+.choose-entry-paste.shoot .choose-entry-textarea:focus { border-color: #1a8a4d; }
+.choose-entry-paste.expense .choose-entry-textarea:focus { border-color: #c23b3b; }
 .choose-entry-textarea {
   width: 100%;
   min-height: 72px;
@@ -2105,6 +2126,57 @@ body.tour-open { overflow: hidden; }
 .choose-entry-textarea:focus::placeholder { color: transparent; }
 .choose-entry-textarea::placeholder { line-height: 1.5; }
 .choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 10px; }
+
+/* A button working on the server: spinner first, text beside it */
+.cal-import-spinner.sm {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+  margin-right: 7px;
+}
+.cal-import-spinner.sm + span { vertical-align: middle; }
+.btn[data-working] { opacity: 1; }
+
+/* Everything went in: a tick drawn over the sheet before it leaves */
+.modal.cal-import-modal { position: relative; }
+.cal-import-success {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: inherit;
+  background: var(--surface);
+  animation: cal-import-success-in .16s ease-out both;
+}
+.cal-import-success b { font-size: 15px; color: #1a8a4d; }
+.cal-import-tick { width: 74px; height: 74px; }
+.cal-import-tick-ring {
+  stroke: #1a8a4d;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 145;
+  stroke-dashoffset: 145;
+  animation: cal-import-tick-draw .42s ease-out .04s forwards;
+}
+.cal-import-tick-mark {
+  stroke: #1a8a4d;
+  stroke-width: 4.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: cal-import-tick-draw .3s ease-out .34s forwards;
+}
+@keyframes cal-import-tick-draw { to { stroke-dashoffset: 0; } }
+@keyframes cal-import-success-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .cal-import-tick-ring, .cal-import-tick-mark { animation-duration: .01s; animation-delay: 0s; }
+  .cal-import-success { animation-duration: .01s; }
+}
 
 /* Reading a pasted message / calendar: the sheet opens with a spinner */
 .cal-import-loading {
@@ -2200,6 +2272,9 @@ body.tour-open { overflow: hidden; }
 }
 .cal-import-exp-head b { font-size: 12.5px; color: var(--text); }
 .cal-import-exp-list { display: grid; gap: 5px; margin-bottom: 8px; min-width: 0; }
+/* an expenses-only read lists its rows straight in the sheet */
+.cal-import-list > .cal-import-exp-row { margin-bottom: 6px; }
+.cal-import-list > .cal-import-exp-row:last-child { margin-bottom: 0; }
 /* Two slim lines per expense — name + amount, then date + where it came from —
    so a dozen of them fit on one phone screen. */
 .cal-import-exp-row {

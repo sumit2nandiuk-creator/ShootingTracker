@@ -90,6 +90,11 @@ class Application {
       // the + popup takes a pasted chat message (expenses, schedule, or both)
       // and opens the same preview the Profile card uses
       previewPastedMessage: (rawText, mode) => this.calendarImport.previewRawText(rawText, { mode }),
+      // after an import: home when it all went in, or the + popup carrying the
+      // lines that could not be read
+      reopenPasteChooser: ({ mode, text } = {}) =>
+        this.entryChooser.openWith(mode === 'expenses' ? 'expense' : 'shoot', text),
+      goHome: () => this.setView('dashboard'),
       editShoot: (shoot) => this.shootForm.open(shoot),
       // the entry point does not exist in a member's app, and the modal's own
       // open() re-checks the role — belt and braces
