@@ -60,6 +60,7 @@ function createCalendarImportRouter({ calendarImportService }) {
           icsContent: body.icsContent,
           scheduleText: body.scheduleText,
           fromDate: body.fromDate,
+          mode: body.mode,
           selfHosts: requestHosts(req)
         })
       );
@@ -79,6 +80,7 @@ function createCalendarImportRouter({ calendarImportService }) {
           icsContent: body.icsContent,
           scheduleText: body.scheduleText,
           fromDate: body.fromDate,
+          mode: body.mode,
           selfHosts: requestHosts(req)
         })
       );

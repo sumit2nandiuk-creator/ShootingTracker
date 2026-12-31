@@ -32,7 +32,9 @@ that adds a shoot from anywhere.
   still refused and cannot re-activate themselves.
 - **Paste a message** — the **+** popup opens with two paste boxes above the Income / Expense choices,
   one for a **shooting entry** and one for an **expense** (each with example text that steps aside on
-  tap), and it understands a forwarded WhatsApp text in
+  tap). The boxes are read separately: the shooting box only ever produces entries, the expense box
+  only expenses. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
+  title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable
   description, date and amount, each entry has the usual inline editor, and nothing is saved until you

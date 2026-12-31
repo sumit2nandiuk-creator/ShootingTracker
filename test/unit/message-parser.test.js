@@ -285,3 +285,44 @@ test('an expense in a schedule message never swallows the numbered show lines', 
   assert.deepEqual(result.expenses.map((expense) => expense.details), ['Bazar']);
   assert.equal(result.events.length, 2, 'the day-only continuation lines stay entries');
 });
+
+test('the shooting-entry box reads only entries, the expense box only expenses', () => {
+  const message = ['31/12/27 xyz 1000', 'spent 450 lights', 'Cha badam 20'].join('\n');
+
+  const entries = parseMessage(message, { now: NOW, mode: 'entries' });
+  assert.equal(entries.mode, 'entries');
+  assert.equal(entries.events.length, 1, 'one dated entry');
+  assert.deepEqual(entries.expenses, [], 'no expenses come out of the entry box');
+  assert.deepEqual(entries.ignoredLines, ['spent 450 lights', 'Cha badam 20'], 'money lines are left for the other box');
+
+  const expenses = parseMessage(message, { now: NOW, mode: 'expenses' });
+  assert.equal(expenses.mode, 'expenses');
+  assert.deepEqual(expenses.events, [], 'no entries come out of the expense box');
+  assert.deepEqual(
+    expenses.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Lights', 450],
+      ['Cha badam', 20]
+    ]
+  );
+  assert.deepEqual(expenses.ignoredLines, ['31/12/27 xyz 1000']);
+  assert.deepEqual(expenses.unrecognizedLines, [], 'the entry line is not flagged as a broken expense');
+
+  const both = parseMessage(message, { now: NOW });
+  assert.equal(both.mode, 'both');
+  assert.equal(both.events.length, 1);
+  assert.equal(both.expenses.length, 2);
+});
+
+test('"31/12/27 xyz 1000" is a dated entry called xyz with a ₹1,000 payment', () => {
+  const result = parseMessage('31/12/27 xyz 1000', { now: NOW, mode: 'entries' });
+  assert.equal(result.events.length, 1);
+  const [event] = result.events;
+  assert.equal(event.shoot_date, '2027-12-31', 'DD/MM/YY, in full');
+  assert.match(event.title, /^xyz/, 'the price is not part of the title');
+  assert.equal(event.fee, 1000, 'the price becomes the payment amount');
+
+  // the same line through the expense box is not mistaken for an expense
+  const asExpense = parseMessage('31/12/27 xyz 1000', { now: NOW, mode: 'expenses' });
+  assert.deepEqual(asExpense.expenses, []);
+});

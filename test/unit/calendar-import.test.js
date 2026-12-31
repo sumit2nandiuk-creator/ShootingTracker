@@ -783,3 +783,46 @@ test('a pasted message yields both calendar entries and simple expenses', async 
   assert.equal(inserted.length, 1);
   assert.equal(inserted[0].shoot_date, '2027-01-01');
 });
+
+test('CalendarImportService honours the box a message came from (mode: entries / expenses)', async () => {
+  const inserted = [];
+  const service = new CalendarImportService({
+    calendarImportRepository: { findByOwnerId: async () => null },
+    shootRepository: {
+      findForCalendarCompare: async () => [],
+      insertCalendarShoot: async (payload) => {
+        inserted.push(payload);
+        return inserted.length;
+      },
+      updateCalendarShoot: async () => false
+    },
+    schemaInitializer: { ensureApplied: async () => {} }
+  });
+
+  const message = ['31/12/27 xyz 1000', 'spent 450 lights'].join('\n');
+  const scope = DataScope.forSelf(7);
+
+  const entries = await service.preview(scope, { scheduleText: message, fromDate: '2026-12-01', mode: 'entries' });
+  assert.equal(entries.mode, 'entries');
+  assert.equal(entries.events.length, 1);
+  assert.deepEqual(entries.expenses, [], 'the shooting-entry box produces no expenses');
+  assert.equal(entries.events[0].shoot_date, '2027-12-31');
+  assert.equal(entries.events[0].fee, 1000, 'the price on the line becomes the payment amount');
+  assert.match(entries.events[0].title, /^xyz/);
+
+  const expenses = await service.preview(scope, { scheduleText: message, fromDate: '2026-12-01', mode: 'expenses' });
+  assert.equal(expenses.mode, 'expenses');
+  assert.deepEqual(expenses.events, [], 'the expense box produces no entries');
+  assert.deepEqual(expenses.expenses.map((e) => [e.details, e.amount]), [['Lights', 450]]);
+
+  // the payment survives the apply step, not just the preview
+  const applied = await service.apply(scope, {
+    selectedUids: [entries.events[0].uid],
+    scheduleText: message,
+    fromDate: '2026-12-01',
+    mode: 'entries'
+  });
+  assert.equal(applied.added, 1);
+  assert.equal(inserted[0].fee, 1000);
+  assert.match(inserted[0].title, /^xyz/);
+});

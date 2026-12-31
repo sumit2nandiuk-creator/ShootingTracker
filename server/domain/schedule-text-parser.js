@@ -585,6 +585,14 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
   let baseTitle = titleRaw.replace(/^[\s,:;\-–—]+|[\s,:;\-–—]+$/g, '').trim();
   if (!baseTitle) return [];
 
+  // "xyz 1000" — a price at the end of the line is the payment, not the title.
+  let fee = null;
+  const priced = splitTrailingFee(baseTitle);
+  if (priced) {
+    baseTitle = priced.title;
+    fee = priced.fee;
+  }
+
   const isRehearsal = sectionKind === 'rehearsal' && !explicitShow;
   if (isRehearsal) {
     baseTitle = baseTitle.replace(/^rehearsal\s*[:\-–—]\s*/i, '').trim() || baseTitle;
@@ -630,6 +638,7 @@ function buildEventsFromRest(restSegments, { date, fallbackVenue, sectionKind, f
     sequence: 0,
     recurring: false
   };
+  if (fee !== null) event.fee = fee;
   if (originalText) event.originalText = originalText;
   return [event];
 }
@@ -796,6 +805,27 @@ function inferYearForMonthDay(month, day, { refYear, refMonth, refDay }) {
     }
   }
   return bestYear;
+}
+
+/**
+ * Split a trailing price off a title: "xyz 1000" → { title: 'xyz', fee: 1000 }.
+ *
+ * A currency marker always wins. A bare number has to carry at least three
+ * digits, so a name like "Part 2" or "Act 12" keeps its number and a show never
+ * loses its own numeral.
+ */
+function splitTrailingFee(text) {
+  const raw = String(text || '').trim();
+  const match = raw.match(/^(.*?)[\s,;:–—-]+(?:(₹|৳|rs\.?|inr|taka|tk|amount|fee)\s*)?(\d[\d,]{0,8})(?:\s*\/-)?$/i);
+  if (!match) return null;
+  const title = match[1].trim();
+  const currency = match[2];
+  const digits = match[3].replace(/,/g, '');
+  if (!title || !/[a-z\u0980-\u09FF]{2,}/i.test(title)) return null;
+  if (!currency && digits.length < 3) return null;
+  const amount = Number(digits);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) return null;
+  return { title, fee: amount };
 }
 
 function parseParens(input) {

@@ -89,21 +89,23 @@ class CalendarImportService {
    * writing anything.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, mode?: string, selfHosts?: string[] }} [options]
    */
-  async preview(scope, { sourceUrl, icsContent, scheduleText, fromDate = null, selfHosts = [] } = {}) {
+  async preview(scope, { sourceUrl, icsContent, scheduleText, fromDate = null, mode = null, selfHosts = [] } = {}) {
     await this.schemaInitializer.ensureApplied();
     const isText = typeof scheduleText === 'string' && scheduleText.trim().length > 0;
     const isFile = !isText && typeof icsContent === 'string' && icsContent.length > 0;
     const url = isText || isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
+    const wanted = normalizeMessageMode(mode);
     const parsed = isText
-      ? this.#parseTextOrThrow(scheduleText)
+      ? this.#parseTextOrThrow(scheduleText, wanted)
       : this.#parseOrThrow(isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts));
     const existing = await this.shootRepository.findForCalendarCompare(scope.targetId);
     const compared = compareEvents(parsed.events, existing, { ownerId: scope.targetId, fromDate });
 
     return {
       sourceUrl: url,
+      mode: wanted,
       sourceType: isText ? 'text' : isFile ? 'file' : 'url',
       sourceLanguage: isText ? parsed.sourceLanguage || 'en' : null,
       unrecognizedLines: isText ? parsed.unrecognizedLines || [] : [],
@@ -137,9 +139,9 @@ class CalendarImportService {
    * in the preview modal, honoring any per-UID edits made in the popup.
    *
    * @param {import('../domain/data-scope').DataScope} scope
-   * @param {{ selectedUids?: string[], overrides?: Record<string, object>, sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, selfHosts?: string[] }} [options]
+   * @param {{ selectedUids?: string[], overrides?: Record<string, object>, sourceUrl?: string, icsContent?: string, scheduleText?: string, fromDate?: string|null, mode?: string, selfHosts?: string[] }} [options]
    */
-  async apply(scope, { selectedUids = [], overrides = null, sourceUrl, icsContent, scheduleText, fromDate = null, selfHosts = [] } = {}) {
+  async apply(scope, { selectedUids = [], overrides = null, sourceUrl, icsContent, scheduleText, fromDate = null, mode = null, selfHosts = [] } = {}) {
     if (!Array.isArray(selectedUids) || !selectedUids.length) {
       throw new ValidationError('Select at least one calendar event to import');
     }
@@ -155,7 +157,7 @@ class CalendarImportService {
     const url = isText || isFile ? null : await this.#resolveUrl(scope, sourceUrl, selfHosts);
     const icalSource = isText ? 'text_import' : isFile ? 'calendar_file' : 'calendar_url';
     const parsed = isText
-      ? this.#parseTextOrThrow(scheduleText)
+      ? this.#parseTextOrThrow(scheduleText, normalizeMessageMode(mode))
       : this.#parseOrThrow(isFile ? assertIcsPayloadSize(icsContent) : await this.#fetchIcsSafely(url, selfHosts));
     const existing = await this.shootRepository.findForCalendarCompare(scope.targetId);
     const compared = compareEvents(parsed.events, existing, { ownerId: scope.targetId, fromDate });
@@ -249,9 +251,9 @@ class CalendarImportService {
     };
   }
 
-  #parseTextOrThrow(text) {
+  #parseTextOrThrow(text, mode = 'both') {
     try {
-      return parseMessage(text);
+      return parseMessage(text, { mode });
     } catch (error) {
       throw new ValidationError(error.message);
     }
@@ -539,6 +541,15 @@ function diffCalendarFields(existing, incoming) {
   return changed;
 }
 
+/** Which half of a pasted message to read: entries, expenses, or both. */
+function normalizeMessageMode(mode) {
+  const value = String(mode || '').trim().toLowerCase();
+  if (value === 'entries' || value === 'expense' || value === 'expenses') {
+    return value === 'entries' ? 'entries' : 'expenses';
+  }
+  return 'both';
+}
+
 const normText = (v) => String(v || '').trim();
 const normDate = (v) => (v ? String(v).slice(0, 10) : '');
 const normTime = (v) => (v ? String(v).slice(0, 5) : '');
@@ -601,7 +612,8 @@ function sanitizeEventOverride(raw, fallback, { isNew }) {
       fee = Math.round(parsed * 100) / 100;
     }
   } else {
-    fee = isNew ? 0 : undefined;
+    const parsedFee = Number(fallback && fallback.fee);
+    fee = Number.isFinite(parsedFee) && parsedFee > 0 ? parsedFee : isNew ? 0 : undefined;
   }
 
   let status;
