@@ -2127,6 +2127,26 @@ body.tour-open { overflow: hidden; }
 .choose-entry-textarea::placeholder { line-height: 1.5; }
 .choose-entry-paste-btn { width: 100%; justify-content: center; margin-top: 10px; }
 
+/* Working on the server: one veil over the whole popup, not just the button,
+   so the ticks behind it stay put and nothing can be tapped twice */
+.cal-import-working {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  border-radius: inherit;
+  background: rgba(15, 23, 42, .26);
+  animation: cal-import-success-in .12s ease-out both;
+}
+.cal-import-working b { color: #fff; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+.cal-import-working .cal-import-spinner {
+  border-color: rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+}
+
 /* A button working on the server: spinner first, text beside it */
 .cal-import-spinner.sm {
   width: 13px;

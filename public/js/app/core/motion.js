@@ -65,9 +65,9 @@ function fireClosed(element) {
  * Hide an overlay *after* its exit animation, so a sheet slides away instead of
  * blinking out.
  */
-export function closeOverlay(element) {
+export function closeOverlay(element, { immediate = false } = {}) {
   if (!element || element.classList.contains('hidden') || element.classList.contains('closing')) return;
-  if (prefersReducedMotion()) {
+  if (immediate || prefersReducedMotion()) {
     element.classList.add('hidden');
     openOverlays.delete(element);
     syncScrollLock();
