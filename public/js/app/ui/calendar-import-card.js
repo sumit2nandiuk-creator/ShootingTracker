@@ -818,14 +818,26 @@ export class CalendarImportCard {
     return actionable.length === 0;
   }
 
-  /** Swap a button's label for a spinner while the server works. */
+  /**
+   * A veil over the whole sheet while the server works — the rows behind it
+   * keep their ticks and cannot be tapped twice.
+   */
   #markWorking(label) {
-    for (const id of ['btn-cal-import-apply', 'btn-cal-import-add-expenses']) {
-      const button = $(`#${id}`);
-      if (!button || button.hidden) continue;
-      button.innerHTML = `<span class="cal-import-spinner sm" aria-hidden="true"></span><span>${label}</span>`;
-      if (button.dataset) button.dataset.working = '1';
-    }
+    const modal = $('#cal-import-modal');
+    if (!modal || typeof modal.appendChild !== 'function') return;
+    this.#clearWorking();
+    const veil = document.createElement('div');
+    veil.className = 'cal-import-working';
+    veil.id = 'cal-import-working';
+    veil.setAttribute('role', 'status');
+    veil.setAttribute('aria-live', 'polite');
+    veil.innerHTML = `<span class="cal-import-spinner" aria-hidden="true"></span><b>${label}</b>`;
+    modal.appendChild(veil);
+  }
+
+  #clearWorking() {
+    const veil = $('#cal-import-working');
+    if (veil && typeof veil.remove === 'function') veil.remove();
   }
 
   /**
@@ -870,9 +882,9 @@ export class CalendarImportCard {
         try {
           await this.api.createExpense(payload);
           added += 1;
+          // the tick stays: unticking rows one by one looked like the app was
+          // undoing the selection while it worked
           row.classList.add('is-added');
-          const check = row.querySelector('input.cal-exp-check');
-          if (check) check.checked = false;
         } catch {
           failed += 1;
         }
@@ -1028,25 +1040,43 @@ export class CalendarImportCard {
       .filter(Boolean);
     const mode = this.previewState?.mode || 'both';
     if (message) this.#notify(message);
+    const modal = $('#cal-import-modal');
+    // a successful save is not a cancel: the chooser must not snap open below
+    cancelOverlayClose(modal);
+
+    if (leftovers.length) {
+      // Half the message went in: the + popup comes back at once, already
+      // holding the leftovers. No tick, no slide-away, nothing waited on.
+      this.#clearWorking();
+      this.#closePreviewNow();
+      if (this.actions && typeof this.actions.reopenPasteChooser === 'function') {
+        this.actions.reopenPasteChooser({ mode, text: leftovers.join('\n') });
+      }
+      // the lists refresh behind the popup, so it never holds the user up
+      if (this.actions && typeof this.actions.dataChanged === 'function') this.actions.dataChanged();
+      return;
+    }
+
     await this.#showSuccessTick(tick);
-    cancelOverlayClose($('#cal-import-modal'));
     this.closePreview();
     if (this.actions && typeof this.actions.dataChanged === 'function') {
       await this.actions.dataChanged();
     }
-    // let the sheet finish sliding away before the next layer opens
+    // let the sheet finish sliding away before home appears
     await new Promise((resolve) => setTimeout(resolve, 260));
-    if (leftovers.length) {
-      if (this.actions && typeof this.actions.reopenPasteChooser === 'function') {
-        this.actions.reopenPasteChooser({ mode, text: leftovers.join('\n') });
-      }
-      return;
-    }
     if (this.actions && typeof this.actions.goHome === 'function') this.actions.goHome();
+  }
+
+  /** Shut the sheet in the same frame, so the next layer can open at once. */
+  #closePreviewNow() {
+    this.previewToken += 1;
+    const modal = $('#cal-import-modal');
+    if (modal && !modal.classList.contains('hidden')) closeOverlay(modal, { immediate: true });
   }
 
   /** A drawn tick, held just long enough to be seen. */
   async #showSuccessTick(label = 'Added') {
+    this.#clearWorking();
     const modal = $('#cal-import-modal');
     if (!modal) return;
     const sheet = (modal.querySelector && modal.querySelector('.modal')) || modal;
@@ -1111,6 +1141,7 @@ export class CalendarImportCard {
 
   #setBusy(busy) {
     this.busy = busy;
+    if (!busy) this.#clearWorking();
     for (const id of [
       'btn-cal-import-save',
       'btn-cal-import-pull',

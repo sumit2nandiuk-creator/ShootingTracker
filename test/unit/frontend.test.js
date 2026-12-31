@@ -3990,6 +3990,8 @@ const withImportDocument = (els, run) =>
 
 const importEls = () => {
   const modal = {
+    appended: [],
+    appendChild(node) { this.appended.push(node); },
     classList: {
       values: new Set(),
       add(v) { this.values.add(v); },
@@ -4058,7 +4060,10 @@ test('an expenses-only read puts its rows in the list, not behind an empty note'
 
 test('a finished entry import ticks, closes and goes home', async () => {
   const { CalendarImportCard } = await load('ui/calendar-import-card.js');
-  const { els, sheet } = importEls();
+  const { els, sheet, modal } = (() => {
+    const out = importEls();
+    return { ...out, modal: out.els['#cal-import-modal'] };
+  })();
   const left = { homes: 0, reopened: [] };
   const calls = [];
 
@@ -4085,7 +4090,7 @@ test('a finished entry import ticks, closes and goes home', async () => {
           };
         },
         async applyCalendarImport(payload) {
-          calls.push({ payload, buttonHtml: els['#btn-cal-import-apply'].innerHTML });
+          calls.push({ payload, veils: modal.appended.map((node) => node.className) });
           return { added: 1, updated: 0, configured: false, sourceUrl: null, lastSyncedAt: null, lastSummary: {} };
         }
       },
@@ -4103,7 +4108,10 @@ test('a finished entry import ticks, closes and goes home', async () => {
   });
 
   assert.equal(calls.length, 1, 'the import was sent once');
-  assert.match(calls[0].buttonHtml, /cal-import-spinner/, 'a loader shows while the entries are being written');
+  assert.ok(
+    calls[0].veils.includes('cal-import-working'),
+    'a loader covers the whole popup while the entries are being written'
+  );
   assert.equal(sheet.appended.length, 1, 'a tick is drawn over the sheet');
   assert.match(sheet.appended[0].html, /cal-import-tick/, 'the tick is the drawn checkmark');
   assert.deepEqual(left.reopened, [], 'nothing was left unread, so no popup comes back');
@@ -4288,4 +4296,115 @@ test('the footer button adds an expenses-only read through the expense API', asy
   assert.ok(notices.includes('Added 1 expense.'), 'and said so');
   assert.equal(left.homes, 1, 'then home');
   assert.deepEqual(left.reopened, []);
+});
+
+test('a half-done import hands the popup back at once, without waiting on the refresh', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els, sheet } = importEls();
+  const left = { reopened: [], homes: 0 };
+  let refreshStarted = 0;
+
+  await withImportDocument(els, async () => {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'entries',
+            sourceLanguage: 'en',
+            unrecognizedLines: [{ lineNumber: 2, text: 'Hh43', reason: 'No date found' }],
+            counts: { new: 1, duplicates: 0, updated: 0 },
+            events: [
+              {
+                uid: 'wa-1',
+                status: 'new',
+                title: 'djdj',
+                shoot_date: '2027-01-31',
+                possibleDuplicate: false,
+                sameDateEntries: []
+              }
+            ],
+            expenses: []
+          };
+        },
+        async applyCalendarImport() {
+          return { added: 1, updated: 0, configured: false, sourceUrl: null, lastSyncedAt: null, lastSummary: {} };
+        }
+      },
+      actions: {
+        notify() {},
+        notifyError() {},
+        // a refresh that never finishes must not hold the popup back
+        dataChanged: () => {
+          refreshStarted += 1;
+          return new Promise(() => {});
+        },
+        goHome: () => { left.homes += 1; },
+        reopenPasteChooser: (arg) => left.reopened.push(arg)
+      }
+    });
+
+    await card.previewRawText('31/01 djdj 7000\nHh43', { mode: 'entries' });
+    await card.applySelected();
+
+    assert.equal(left.reopened.length, 1, 'the popup is back before the refresh lands');
+    assert.equal(els['#cal-import-modal'].classList.contains('hidden'), true, 'the sheet is gone, not sliding');
+    assert.equal(sheet.appended.length, 0, 'no tick animation in the way of the popup');
+  });
+
+  assert.equal(left.homes, 0);
+  assert.equal(refreshStarted, 1, 'the refresh still runs, just behind the popup');
+});
+
+test('a tick stays ticked while its expense is being saved', async () => {
+  const { CalendarImportCard } = await load('ui/calendar-import-card.js');
+  const { els } = importEls();
+  const check = { checked: true };
+  const row = {
+    classList: { add() {} },
+    querySelector(sel) {
+      if (sel === 'input.cal-exp-check') return check;
+      const field = sel.match(/\[data-exp-field="([^"]+)"\]/);
+      if (!field) return null;
+      return { value: { details: 'Ghh', expense_date: '2026-12-31', amount: '43' }[field[1]] };
+    }
+  };
+  els['#cal-import-list'].querySelectorAll = (selector) =>
+    selector === 'input.cal-exp-check:checked' ? [{ checked: true, dataset: { expUid: 'e1' }, closest: () => row }] : [];
+
+  await withImportDocument(els, async () => {
+    const card = new CalendarImportCard({
+      api: {
+        async previewCalendarImport() {
+          return {
+            mode: 'expenses',
+            sourceLanguage: 'en',
+            unrecognizedLines: [],
+            counts: { new: 0, duplicates: 0, updated: 0, expenses: 1 },
+            events: [],
+            expenses: [{ uid: 'e1', details: 'Ghh', expense_date: '2026-12-31', amount: 43, warnings: [] }]
+          };
+        },
+        createExpense: async () => ({})
+      },
+      actions: { notify() {}, notifyError() {}, dataChanged: async () => {}, goHome() {}, reopenPasteChooser() {} }
+    });
+
+    await card.previewRawText('Ghh 43', { mode: 'expenses' });
+    await card.applySelected();
+  });
+
+  assert.equal(check.checked, true, 'the row keeps its tick from the moment it is saved');
+});
+
+test('the working veil sits over the whole popup', () => {
+  const fs = require('node:fs');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+  const card = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'js', 'app', 'ui', 'calendar-import-card.js'), 'utf8');
+
+  const rule = css.slice(css.indexOf('.cal-import-working {'), css.indexOf('.cal-import-working {') + 400);
+  assert.match(rule, /position:\s*absolute/);
+  assert.match(rule, /inset:\s*0/, 'it covers the sheet from corner to corner');
+  assert.match(rule, /z-index:\s*40/, 'and sits above the rows and the footer');
+  assert.match(card, /veil\.className = 'cal-import-working'/, 'the sheet adds it while it works');
+  assert.match(card, /#clearWorking\(\)/, 'and takes it down again');
 });
