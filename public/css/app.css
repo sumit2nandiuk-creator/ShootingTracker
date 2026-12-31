@@ -2297,7 +2297,14 @@ body.tour-open { overflow: hidden; }
 @media (max-width: 768px) {
   .choose-entry-textarea { font-size: 16px; }
 }
-.choose-entry-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px 18px 18px; }
+/* no footer button: the ✕ in the head is the way out, so the options sit on
+   the bottom edge of the sheet with a little breathing room */
+.choose-entry-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 14px 18px calc(20px + env(safe-area-inset-bottom));
+}
 .choose-entry-option {
   display: flex; flex-direction: column; align-items: center; gap: 5px;
   padding: 20px 12px; border-radius: var(--radius-sm);

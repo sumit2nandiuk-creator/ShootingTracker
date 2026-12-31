@@ -4693,3 +4693,18 @@ test('the entry drawer keeps its import bookkeeping to itself', () => {
   assert.doesNotMatch(source, /Extra Fields/i, 'raw ical_* columns are not shown to the user');
   assert.doesNotMatch(source, /shoot\.extra/, 'nothing reads the import bag any more');
 });
+
+test('the + popup has no Cancel footer — the ✕ is the way out', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'css', 'app.css'), 'utf8');
+  const chooser = html.slice(html.indexOf('id="choose-entry-modal"'), html.indexOf('id="expense-modal"'));
+
+  assert.doesNotMatch(chooser, /modal-foot/, 'the footer is gone');
+  assert.doesNotMatch(chooser, />\s*Cancel\s*</, 'so is the Cancel button');
+  assert.match(chooser, /class="btn popup-close" data-close/, 'the ✕ still closes it');
+  assert.match(chooser, /id="btn-choose-income"[\s\S]*id="btn-choose-expense"/, 'the two options are the last thing on the sheet');
+
+  const options = css.slice(css.indexOf('.choose-entry-options {'), css.indexOf('.choose-entry-options {') + 260);
+  assert.match(options, /env\(safe-area-inset-bottom\)/, 'the options clear the home bar themselves now');
+});
