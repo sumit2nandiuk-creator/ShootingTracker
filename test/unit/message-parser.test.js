@@ -180,3 +180,88 @@ test('the Bengali flag travels with the parse so the preview can say so', () => 
   assert.equal(parse('বাজার ৩০০').sourceLanguage, 'bn');
   assert.equal(parse('bazar 300').sourceLanguage, 'en');
 });
+
+test('a whole expense list pasted from a chat is read line by line', () => {
+  const message = [
+    'Expenses today',
+    '',
+    'Rishkaw-30',
+    '',
+    'Train-10',
+    '',
+    'Cha badam -20',
+    '',
+    'Rishkaw-50',
+    '',
+    'Donate-20',
+    '',
+    'Kfc - 154',
+    '',
+    'Commission 2400',
+    '',
+    'Auto-15',
+    '',
+    'Putu pocket 4000'
+  ].join('\n');
+
+  const result = parse(message);
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Rishkaw', 30],
+      ['Train', 10],
+      ['Cha badam', 20],
+      ['Rishkaw', 50],
+      ['Donate', 20],
+      ['Kfc', 154],
+      ['Commission', 2400],
+      ['Auto', 15],
+      ['Putu pocket', 4000]
+    ]
+  );
+  assert.equal(result.expenses.reduce((sum, expense) => sum + expense.amount, 0), 6699);
+  assert.equal(result.unrecognizedLines.length, 0, 'nothing is left unread');
+  assert.deepEqual(result.ignoredLines, ['Expenses today'], 'the heading is a heading, not an expense');
+  assert.ok(
+    result.expenses.every((expense) => expense.expense_date === '2026-12-19'),
+    'the heading "today" dates the whole list'
+  );
+  assert.ok(
+    result.expenses.every((expense) => expense.assumedToday === false),
+    'a date read from the heading is not an assumption'
+  );
+});
+
+test('"name - price" is an expense even when the name means nothing to us', () => {
+  const result = parse('- Kfc - 154\n- Auto-15\n- Rishkaw-30');
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Kfc', 154],
+      ['Auto', 15],
+      ['Rishkaw', 30]
+    ]
+  );
+});
+
+test('a keyword-less line rides along only inside a list that already has expenses', () => {
+  const inList = parse('bazar 300\nCommission 2400');
+  assert.deepEqual(
+    inList.expenses.map((expense) => [expense.details, expense.amount]),
+    [
+      ['Bazar', 300],
+      ['Commission', 2400]
+    ]
+  );
+
+  const alone = parse('Commission 2400');
+  assert.equal(alone.expenses.length, 0, 'on its own it is still just an amount to be asked about');
+  assert.equal(alone.unrecognizedLines.length, 1);
+});
+
+test('an expense in a schedule message never swallows the numbered show lines', () => {
+  const message = ['bazar 300', 'December 2026', '- 21 — Shesh Proshno', '- 27 — Cholo Potol Tuli'].join('\n');
+  const result = parse(message);
+  assert.deepEqual(result.expenses.map((expense) => expense.details), ['Bazar']);
+  assert.equal(result.events.length, 2, 'the day-only continuation lines stay entries');
+});
