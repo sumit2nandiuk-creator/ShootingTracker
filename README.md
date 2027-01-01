@@ -33,7 +33,12 @@ that adds a shoot from anywhere.
 - **Paste a message** — the **+** popup opens with two paste boxes above the Income / Expense choices,
   one for a **shooting entry** and one for an **expense** (each with example text that steps aside on
   tap). The boxes are read separately: the shooting box only ever produces entries, the expense box
-  only expenses. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
+  only expenses. Instead of typing you can **speak**: the mic beside each **Read** button dictates
+  into that box (using the browser's own speech recognition, so no key and nothing to pay for) and
+  appends to whatever is already typed, and the **Speak in / English · বাংলা** switch above the boxes
+  picks the language — English and Bengali are both understood, and the choice is remembered. The
+  controls only appear where the browser offers speech (Chrome, Edge, Safari); where it does not they
+  are left out rather than shown as a button that does nothing. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
   title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable

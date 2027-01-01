@@ -2656,6 +2656,23 @@ test('the + chooser has separate paste boxes for a shooting entry and an expense
 
   // the hint steps aside the moment the box is touched
   assert.match(css, /\.choose-entry-textarea:focus::placeholder \{ color: transparent; \}/);
+
+  // a mic sits beside each Read button, with one language switch above the boxes
+  assert.match(chooser, /class="choose-entry-paste-actions"/);
+  assert.ok(
+    chooser.indexOf('id="btn-mic-shoot"') > chooser.indexOf('id="btn-choose-shoot-text-preview"'),
+    'the shooting mic is next to its Read button'
+  );
+  assert.ok(
+    chooser.indexOf('id="btn-mic-expense"') > chooser.indexOf('id="btn-choose-expense-text-preview"'),
+    'the expense mic is next to its Read button'
+  );
+  assert.ok(chooser.indexOf('id="choose-entry-dictate"') < shootBox, 'one language switch sits above both boxes');
+  assert.match(chooser, /data-speech-lang="en-IN"/);
+  assert.match(chooser, /data-speech-lang="bn-IN"/);
+  assert.match(chooser, /id="btn-mic-shoot" data-mic-kind="shoot" aria-pressed="false"/);
+  assert.match(css, /\.cal-mic\.is-listening \{/);
+  assert.match(css, /\.choose-entry-dictate\[hidden\] \{ display: none; \}/);
 });
 
 test('EntryChooser hands a pasted message to the preview and stays out of the way', async () => {
@@ -4939,4 +4956,216 @@ test('the app is locked to one scale', async () => {
   assert.equal(prevented, 1, 'a normal scroll is left alone');
   listeners.gesturestart(event([]));
   assert.equal(prevented, 2, 'iOS gesture events are cancelled too');
+});
+
+test('the + popup can be dictated into, in English or Bengali', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const classList = () => {
+    const values = new Set();
+    return {
+      values,
+      add: (v) => values.add(v),
+      remove: (v) => values.delete(v),
+      contains: (v) => values.has(v),
+      toggle: (v, on) => (on ? values.add(v) : values.delete(v))
+    };
+  };
+  const makeEl = (extra = {}) => {
+    const handlers = new Map();
+    return {
+      handlers,
+      classList: classList(),
+      setAttribute(name, value) { this[name] = value; },
+      addEventListener(type, fn) {
+        if (!handlers.has(type)) handlers.set(type, []);
+        handlers.get(type).push(fn);
+      },
+      fire(type, event) {
+        (handlers.get(type) || []).forEach((fn) => fn(event));
+      },
+      ...extra
+    };
+  };
+
+  const micShoot = makeEl({ dataset: { micKind: 'shoot' }, hidden: false, title: '' });
+  const micExpense = makeEl({ dataset: { micKind: 'expense' }, hidden: false, title: '' });
+  const langEnglish = makeEl({ dataset: { speechLang: 'en-IN' }, hidden: false });
+  const langBengali = makeEl({ dataset: { speechLang: 'bn-IN' }, hidden: false });
+  const dictateRow = makeEl({ hidden: false });
+  const elements = {
+    '#choose-entry-modal': Object.assign(makeEl(), { classList: classList(), firstElementChild: null }),
+    '#choose-entry-shoot-text': Object.assign(makeEl(), { value: '', focus() { this.focused = true; } }),
+    '#choose-entry-expense-text': Object.assign(makeEl(), { value: '', focus() { this.focused = true; } }),
+    '#choose-entry-dictate': dictateRow
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => elements[sel] || null,
+      querySelectorAll: (sel) => {
+        if (sel === '#choose-entry-modal [data-mic-kind]') return [micShoot, micExpense];
+        if (sel === '#choose-entry-modal [data-speech-lang]') return [langEnglish, langBengali];
+        return [];
+      }
+    }
+  });
+
+  // a stand-in for the browser's recogniser: records how it was started
+  const started = [];
+  class FakeRecognition {
+    constructor() {
+      this.started = false;
+      started.push(this);
+    }
+    start() { this.started = true; }
+    stop() { this.started = false; }
+  }
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }), SpeechRecognition: FakeRecognition }
+  });
+
+  const errors = [];
+  try {
+    const chooser = new EntryChooser({
+      actions: { previewPastedMessage() {}, newShoot() {}, newExpense() {}, notifyError: (m) => errors.push(m) }
+    });
+    chooser.mount();
+    assert.equal(EntryChooser.canDictate, true);
+    assert.equal(dictateRow.hidden, false, 'the language switch is there');
+    assert.equal(langEnglish.classList.contains('is-on'), true, 'English is the default');
+
+    // speaking into the shooting box adds to what is already typed
+    elements['#choose-entry-shoot-text'].value = '29/12 Sonarpur';
+    micShoot.fire('click');
+    const recognition = started[0];
+    assert.equal(recognition.lang, 'en-IN');
+    assert.equal(recognition.continuous, true, 'it keeps listening instead of stopping after one phrase');
+    assert.equal(recognition.interimResults, true, 'words show up as they are spoken');
+    assert.equal(micShoot.classList.contains('is-listening'), true);
+    assert.equal(micShoot['aria-pressed'], 'true');
+    assert.equal(micExpense.classList.contains('is-listening'), false, 'only one box listens');
+
+    recognition.onresult({ results: [{ 0: { transcript: 'Dudh kheyechhe myao' }, isFinal: true }] });
+    assert.equal(
+      elements['#choose-entry-shoot-text'].value,
+      '29/12 Sonarpur\nDudh kheyechhe myao',
+      'what was typed is kept and the words are added below it'
+    );
+    assert.equal(elements['#choose-entry-expense-text'].value, '', 'the other box stays empty');
+
+    // tapping again stops it
+    micShoot.fire('click');
+    assert.equal(recognition.started, false);
+    assert.equal(micShoot.classList.contains('is-listening'), false);
+
+    // switching to Bengali restarts the recogniser in Bengali
+    langBengali.fire('click');
+    assert.equal(langBengali.classList.contains('is-on'), true);
+    assert.equal(langEnglish.classList.contains('is-on'), false);
+    micExpense.fire('click');
+    const bengali = started[started.length - 1];
+    assert.equal(bengali.lang, 'bn-IN', 'it listens in the chosen language');
+    bengali.onresult({ results: [{ 0: { transcript: 'Chhobir jonno 500 taka' }, isFinal: true }] });
+    assert.equal(elements['#choose-entry-expense-text'].value, 'Chhobir jonno 500 taka');
+    assert.equal(elements['#choose-entry-shoot-text'].value, '29/12 Sonarpur\nDudh kheyechhe myao', 'shooting text is untouched');
+
+    // a blocked microphone says so instead of failing silently
+    assert.equal(chooser.dictating, 'expense');
+    bengali.onerror({ error: 'not-allowed' });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /Microphone access is blocked/);
+    assert.equal(micExpense.classList.contains('is-listening'), false, 'the mic turns itself off');
+
+    // leaving the popup stops the microphone
+    micShoot.fire('click');
+    const last = started[started.length - 1];
+    assert.equal(last.started, true);
+    chooser.dismiss();
+    assert.equal(last.started, false, 'closing the + popup stops dictation');
+    assert.equal(micShoot.classList.contains('is-listening'), false);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
+
+test('where speech is not offered, the + popup shows no dictation controls', async () => {
+  const { EntryChooser } = await load('ui/entry-chooser.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const classList = () => {
+    const values = new Set();
+    return {
+      values,
+      add: (v) => values.add(v),
+      remove: (v) => values.delete(v),
+      contains: (v) => values.has(v),
+      toggle: (v, on) => (on ? values.add(v) : values.delete(v))
+    };
+  };
+  const makeEl = (extra = {}) => {
+    const handlers = new Map();
+    return {
+      handlers,
+      classList: classList(),
+      setAttribute(name, value) { this[name] = value; },
+      addEventListener(type, fn) {
+        if (!handlers.has(type)) handlers.set(type, []);
+        handlers.get(type).push(fn);
+      },
+      ...extra
+    };
+  };
+
+  const micShoot = makeEl({ dataset: { micKind: 'shoot' }, hidden: false });
+  const langEnglish = makeEl({ dataset: { speechLang: 'en-IN' }, hidden: false });
+  const dictateRow = makeEl({ hidden: false });
+  const elements = {
+    '#choose-entry-modal': Object.assign(makeEl(), { classList: classList(), firstElementChild: null }),
+    '#choose-entry-shoot-text': Object.assign(makeEl(), { value: '' }),
+    '#choose-entry-expense-text': Object.assign(makeEl(), { value: '' }),
+    '#choose-entry-dictate': dictateRow
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) => elements[sel] || null,
+      querySelectorAll: (sel) => {
+        if (sel === '#choose-entry-modal [data-mic-kind]') return [micShoot];
+        if (sel === '#choose-entry-modal [data-speech-lang]') return [langEnglish];
+        return [];
+      }
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: true }) }
+  });
+
+  try {
+    const chooser = new EntryChooser({
+      actions: { previewPastedMessage() {}, newShoot() {}, newExpense() {}, notifyError() {} }
+    });
+    chooser.mount();
+    assert.equal(EntryChooser.canDictate, false, 'Firefox on a desktop has no recogniser');
+    assert.equal(dictateRow.hidden, true, 'the language switch is put away');
+    assert.equal(micShoot.hidden, true, 'no dead mic button is left behind');
+    assert.equal(langEnglish.hidden, true);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
 });
