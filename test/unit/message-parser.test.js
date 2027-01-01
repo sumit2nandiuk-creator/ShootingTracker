@@ -405,3 +405,73 @@ test('the expense box reads a dated line, a glued price and a plain price', () =
   assert.deepEqual(entries.expenses, [], 'no expenses from the entry box');
   assert.equal(entries.events.length, 1, 'it is an entry there');
 });
+
+test('a date on a line of its own dates every expense under it', () => {
+  // the user's shape: a date, a blank line, then the expenses
+  const message = ['01/01', '', 'Ghh 45', '', 'Ghhj 66'].join('\n');
+  const result = parseMessage(message, { now: NOW, mode: 'expenses' });
+
+  assert.deepEqual(
+    result.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [
+      ['Ghh', 45, '2027-01-01'],
+      ['Ghhj', 66, '2027-01-01']
+    ],
+    'both expenses carry the date above them, not today'
+  );
+  assert.deepEqual(
+    result.expenses.map((expense) => expense.assumedToday),
+    [false, false],
+    'the date was in the message, so nothing is assumed'
+  );
+  assert.deepEqual(result.unrecognizedLines, [], 'the date line is not reported as unreadable');
+  assert.deepEqual(result.ignoredLines, ['01/01'], 'the date line itself is not an expense');
+
+  // a later date takes over for the lines below it
+  const twoDates = parseMessage(['01/01', 'Ghh 45', '02/02', 'Ghhj 66'].join('\n'), { now: NOW, mode: 'expenses' });
+  assert.deepEqual(
+    twoDates.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [
+      ['Ghh', 45, '2027-01-01'],
+      ['Ghhj', 66, '2027-02-02']
+    ]
+  );
+
+  // a date with a weekday, a label, or a month name is still just a date
+  const headers = [
+    ['Monday 01/01', '2027-01-01'],
+    ['Date: 01/01', '2027-01-01'],
+    ['1 Jan', '2027-01-01'],
+    ['01/01/27', '2027-01-01'],
+    ['25/12', '2026-12-25'],
+    ['আজ', NOW_YMD]
+  ];
+  for (const [header, expected] of headers) {
+    const dated = parseMessage([header, 'Ghh 45'].join('\n'), { now: NOW, mode: 'expenses' });
+    assert.deepEqual(
+      dated.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+      [['Ghh', 45, expected]],
+      `"${header}" dates the line under it`
+    );
+  }
+
+  // a line that carries a price as well is an expense, not a heading
+  const inline = parseMessage('01/01 Ghh 45', { now: NOW, mode: 'expenses' });
+  assert.deepEqual(
+    inline.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [['Ghh', 45, '2027-01-01']]
+  );
+
+  // "Expenses today" still works as a heading, and a date line after it wins
+  const heading = parseMessage(['Expenses today', 'Ghh 45', '02/02', 'Ghhj 66'].join('\n'), {
+    now: NOW,
+    mode: 'expenses'
+  });
+  assert.deepEqual(
+    heading.expenses.map((expense) => [expense.details, expense.amount, expense.expense_date]),
+    [
+      ['Ghh', 45, NOW_YMD],
+      ['Ghhj', 66, '2027-02-02']
+    ]
+  );
+});

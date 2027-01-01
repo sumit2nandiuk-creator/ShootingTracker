@@ -99,7 +99,10 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
   const ignoredLines = [];
   const rows = []; // one decision per line, kept in message order
   let sawBengali = false;
-  let headingDate = null;
+  // the date a list is running under: from a heading ("Expenses today") or
+  // from a line that holds nothing but a date ("01/01"), which dates every
+  // line below it until the next one
+  let listDate = null;
 
   // Pass 1 — read every line on its own, and pick up a heading such as
   // "Expenses today" (which both names the list and dates it).
@@ -118,17 +121,28 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
       return;
     }
 
-    if (!headingDate && RULES.expenseHeading.test(normalized)) {
+    if (!listDate && RULES.expenseHeading.test(normalized)) {
       const heading = findDate(normalized, { now });
-      if (heading.ymd) headingDate = heading.ymd;
+      if (heading.ymd) listDate = heading.ymd;
       ignoredLines.push(stripped);
       return;
+    }
+
+    // "01/01" on a line of its own is a date for the list under it — the
+    // expense box applies it to every entry that follows
+    if (wantExpenses) {
+      const dateLine = bareDateLine(normalized, { now });
+      if (dateLine.ymd) {
+        listDate = dateLine.ymd;
+        ignoredLines.push(stripped);
+        return;
+      }
     }
 
     const classified = classifyLine(normalized, {
       now,
       raw: stripped,
-      defaultDate: headingDate,
+      defaultDate: listDate,
       // the expense box reads a dated price line as an expense
       preferExpense: wantExpenses && !wantEntries
     });
@@ -169,7 +183,7 @@ function parseMessage(rawText, { now = new Date(), mode = 'both' } = {}) {
       continue;
     }
     if (hasCertainExpense && isRescuableExpense(row)) {
-      const rescued = classifyLine(row.normalized, { now, raw: stripped, defaultDate: headingDate, forceExpense: true });
+      const rescued = classifyLine(row.normalized, { now, raw: stripped, defaultDate: listDate, forceExpense: true });
       expenses.push(buildExpense(rescued, { stripped, lineNumber, now }));
       continue;
     }
@@ -383,6 +397,32 @@ function normalizeLine(line) {
   const asciiDigits = normalizeBengaliDigits(String(line));
   const english = containsBengali(asciiDigits) ? convertBengaliLineToEnglish(asciiDigits) : asciiDigits;
   return english.replace(/\s+/g, ' ').trim();
+}
+
+const FILLER_WORDS =
+  /\b(?:date|dated|on|of|expenses?|expense\s+list|spendings?|list|khoroch|kharcha|kharoch|total|entries|entry)\b/gi;
+const WEEKDAYS =
+  /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/gi;
+const BENGALI_WEEKDAYS = /(?:রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার|শুক্রবার|শনিবার|রবি|সোম|মঙ্গল|বুধ|বৃহঃ|শুক্র|শনি)/g;
+
+/**
+ * A line that is *only* a date — "01/01", "1 Jan 2027", "today", maybe with a
+ * weekday or a word like "Date:" around it. Such a line is a header for the
+ * lines under it rather than an entry of its own.
+ *
+ * @returns {{ ymd: string|null, label: string|null, matchText: string }}
+ */
+function bareDateLine(line, { now = new Date() } = {}) {
+  const date = findDate(line, { now });
+  if (!date.ymd || !date.matchText) return { ymd: null, label: null, matchText: '' };
+  const rest = String(line)
+    .replace(date.matchText, ' ')
+    .replace(FILLER_WORDS, ' ')
+    .replace(WEEKDAYS, ' ')
+    .replace(BENGALI_WEEKDAYS, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  return rest ? { ymd: null, label: null, matchText: '' } : date;
 }
 
 /**
