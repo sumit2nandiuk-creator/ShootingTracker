@@ -34,7 +34,9 @@ that adds a shoot from anywhere.
   one for a **shooting entry** and one for an **expense** (each with example text that steps aside on
   tap). The boxes are read separately: the shooting box only ever produces entries, the expense box
   only expenses. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
-  title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in
+  title **xyz**, payment **₹1,000**, and a line that holds nothing but a date (`01/01`, `1 Jan`,
+  `Monday 01/01`, `আজ`) dates **every expense under it** until the next such line, so a list written
+  as a date followed by plain `name price` lines comes in fully dated rather than all dated today. It understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable
   description, date and amount behind an **Edit** button (the row itself reads like an entry row: tick,
