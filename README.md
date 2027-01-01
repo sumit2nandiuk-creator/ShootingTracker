@@ -39,7 +39,16 @@ that adds a shoot from anywhere.
   picks the language — English and Bengali are both understood, and the choice is remembered. The mic
   stays live until it is tapped again: when the browser ends a session by itself (a pause, the tab
   going away, Safari finishing a phrase) a new one starts and keeps what was already heard, and a
-  **Listening…** note sits above the boxes so the state is never a guess. The
+  **Listening…** note sits above the boxes so the state is never a guess. A microphone that keeps
+  coming back empty is left alone instead of being hammered (three silent sessions and it asks for a
+  tap), a restart the browser refuses is a quiet one-line hint rather than an error, and a genuine
+  refusal is judged properly: the app asks for the microphone the ordinary way once, then says either
+  **“allow it in the browser settings”** (really blocked), **“tap the mic to start again”** (permitted,
+  but the browser wanted a fresh gesture) or **“this browser has no speech service”**. Inside another
+  app's built-in browser (WhatsApp, Instagram, Facebook) the microphone is off for the whole panel, so
+  it says to open the page in Chrome or Safari instead of hunting through settings. On a phone with
+  no Bengali engine the switch falls back to English and says so, and whenever the browser cannot
+  dictate at all the note points at the keyboard's own mic key, which works in the same box. The
   controls only appear where the browser offers speech (Chrome, Edge, Safari); where it does not they
   are left out rather than shown as a button that does nothing. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
   title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in

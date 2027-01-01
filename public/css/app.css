@@ -2250,6 +2250,10 @@ body.tour-open { overflow: hidden; }
 .choose-entry-dictate .muted { margin-right: 2px; }
 /* "Listening…" — so a phone user knows the mic is live, not just red */
 .dictate-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11.5px;
   font-weight: 650;
   color: #c23b3b;
@@ -2257,6 +2261,8 @@ body.tour-open { overflow: hidden; }
   transition: opacity .12s ease;
 }
 .dictate-status.is-on { opacity: 1; }
+/* a quiet hint (mic refused, needs a tap) is not an alarm */
+.dictate-status.is-hint { opacity: 1; color: var(--muted); font-weight: 600; }
 .seg-btn {
   padding: 3px 10px;
   font-size: 11.5px;

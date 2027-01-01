@@ -3,25 +3,48 @@
  *
  * The recogniser is a fussy thing: it stops after a silence, it stops when the
  * tab is hidden, it refuses `start()` while the previous session is still
- * letting go of the microphone, and Safari ends after every single phrase. Left
- * alone, that is the "it worked once and then stopped listening" behaviour.
+ * letting go of the microphone, and some browsers refuse a restart that comes
+ * without a fresh tap. Left alone, that is the "it worked once and then
+ * stopped listening" behaviour.
  *
  * So this class owns one *intention* — "the microphone is on" — and as many
- * short sessions as it needs to keep that true. When a session ends on its own
- * another one is started, with a small growing delay if the endings come too
- * fast (so a broken browser cannot spin), and a hard stop after a few tries
- * with a message the user can act on.
+ * short sessions as it needs to keep that true. Three rules keep it honest:
+ *
+ *   1. A session that heard something is always followed by another one,
+ *      quickly, keeping what was heard.
+ *   2. A session that heard nothing is followed by a slower, slower, then no
+ *      restart — hammering a silent microphone is what gets refused.
+ *   3. A refusal that arrives on an *automatic* restart is not the user's
+ *      fault and is not "access blocked": the mic goes quiet with a one-line
+ *      hint, and the next tap starts it again.
  */
 
-const SPEECH_ERRORS = {
-  'not-allowed': 'Microphone access is blocked — allow it in the browser, then tap the mic again.',
-  'service-not-allowed': 'Microphone access is blocked — allow it in the browser, then tap the mic again.',
-  'audio-capture': 'No microphone was found on this device.',
-  network: 'Dictation needs a connection — check the network and tap the mic again.',
-  busy: 'The microphone is busy — wait a moment, then tap the mic again.',
-  'no-speech': '',
-  aborted: ''
+const FALLBACK_LANG = 'en-IN';
+
+/** Long enough to read, short enough to sit in the popup's top row. */
+const HINTS = {
+  restart: 'Tap the mic to speak again',
+  silent: 'Tap the mic when you are ready',
+  blockedAuto: 'The mic was refused — tap it to try again',
+  offline: 'Dictation needs a connection — tap the mic to retry',
+  serviceAuto: 'The speech service stopped — tap the mic to retry',
+  language: 'Bengali is not on this device — using English'
 };
+
+const MESSAGES = {
+  blocked: 'Microphone access is blocked for this site — allow the microphone in the browser settings, then tap the mic again.',
+  refused: 'The browser did not take the microphone — check the site’s microphone permission, then tap the mic again.',
+  stopped: 'The browser stopped listening — tap the mic to start again.',
+  service: 'This browser has no speech service to call on — Chrome or Safari can dictate, or type instead.',
+  noMic: 'No microphone was found on this device.',
+  busy: 'Another app is using the microphone — close it and tap the mic again.',
+  network: 'Dictation needs a connection — check the network and tap the mic again.',
+  language: 'This device has no Bengali speech engine — switch to English, or type instead.',
+  inApp: 'Open this page in Chrome or Safari — an app’s built-in browser cannot use the microphone.'
+};
+
+/** Built-in browsers (WhatsApp, Instagram, Facebook…) never get the microphone. */
+const IN_APP_BROWSER = /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Snapchat|MicroMessenger|GSA\/|; wv\)/i;
 
 /** The browser's recogniser, or null where speech is not offered at all. */
 export function speechRecognitionCtor(win = typeof window === 'undefined' ? null : window) {
@@ -38,19 +61,25 @@ export class Dictation {
    * @param {(payload: {finalText: string, interim: string}) => void} options.onText every word, as it lands
    * @param {(listening: boolean) => void} [options.onState] microphone on / off
    * @param {(message: string) => void} [options.onError] something the user must fix
+   * @param {(text: string) => void} [options.onHint] a quiet one-liner for the popup, no toast
+   * @param {(lang: string) => void} [options.onLang] the language was changed for the user
    * @param {Window} [options.win] the window to take the recogniser from
    */
-  constructor({ onText, onState, onError, win } = {}) {
+  constructor({ onText, onState, onError, onHint, onLang, win } = {}) {
     this.onText = onText || (() => {});
     this.onState = onState || (() => {});
     this.onError = onError || (() => {});
+    this.onHint = onHint || (() => {});
+    this.onLang = onLang || (() => {});
     this.win = win || (typeof window === 'undefined' ? null : window);
     this.lang = 'en-IN';
     this.wanted = false;
     this.listening = false;
     this.session = null;
     this.committed = '';
-    this.stalls = 0;
+    this.silent = 0;
+    this.retries = 0;
+    this.probed = false;
     this.startedAt = 0;
     this.timer = null;
     this.watching = false;
@@ -66,7 +95,7 @@ export class Dictation {
         this.#setListening(false);
         return;
       }
-      if (this.wanted && !this.session && !this.timer) this.#spawn();
+      if (this.wanted && !this.session && !this.timer) this.#spawn(false);
     };
   }
 
@@ -76,7 +105,8 @@ export class Dictation {
   }
 
   /**
-   * Turn the microphone on. Speaking again with a new language restarts it.
+   * Turn the microphone on. Always called from a tap, which is the gesture most
+   * browsers insist on before they will listen at all.
    *
    * @param {string} [lang] BCP-47 tag, e.g. `en-IN` or `bn-IN`
    */
@@ -85,8 +115,11 @@ export class Dictation {
     if (!speechRecognitionCtor(this.win)) return false;
     if (!this.wanted) this.committed = '';
     this.wanted = true;
+    this.silent = 0;
+    this.retries = 0;
+    this.probed = false;
     this.#listenForReturn();
-    this.#spawn();
+    this.#spawn(true);
     return true;
   }
 
@@ -100,6 +133,7 @@ export class Dictation {
   /** Turn the microphone off and let go of it. */
   end() {
     this.wanted = false;
+    this.silent = 0;
     clearTimeout(this.timer);
     this.timer = null;
     this.#releaseSession();
@@ -154,31 +188,30 @@ export class Dictation {
     clearTimeout(this.timer);
     this.timer = null;
     this.#absorb();
-    this.#detach();
-    this.#spawn();
+    this.#releaseSession();
+    this.#spawn(false);
   }
 
-  #spawn() {
+  /**
+   * @param {boolean} manual true when a tap asked for this session; browsers
+   *   treat a gesture-initiated start very differently from an automatic one
+   */
+  #spawn(manual) {
     if (!this.wanted) return;
     const Ctor = speechRecognitionCtor(this.win);
     if (!Ctor) {
-      this.#fail('busy');
+      this.#fail(MESSAGES.service);
       return;
     }
-    const previous = this.session;
-    if (previous) {
-      // one session at a time: let the old one go first
-      this.#detach();
-      this.#release(previous.recognition);
-    }
+    this.#releaseSession();
     let recognition;
     try {
       recognition = new Ctor();
     } catch {
-      this.#fail('busy');
+      this.#fail(MESSAGES.service);
       return;
     }
-    const session = { recognition, final: '', interim: '', heard: new Set() };
+    const session = { recognition, final: '', interim: '', heard: new Set(), manual, heardSomething: false };
     this.session = session;
     recognition.lang = this.lang;
     recognition.continuous = true;
@@ -191,8 +224,8 @@ export class Dictation {
 
     recognition.onstart = () => {
       if (this.session !== session) return;
-      this.stalls = 0;
       this.startedAt = Date.now();
+      this.retries = 0;
       this.#setListening(true);
     };
     recognition.onresult = (event) => {
@@ -213,26 +246,13 @@ export class Dictation {
         }
       }
       session.interim = interim;
+      if (session.final || interim) session.heardSomething = true;
+      if (session.heardSomething) this.silent = 0;
       this.#emit();
     };
     recognition.onerror = (event) => {
       if (this.session !== session) return;
-      const code = event && event.error;
-      const message = SPEECH_ERRORS[code];
-      // silence is not an error: the next session simply starts listening again
-      if (code === 'no-speech' || code === 'aborted') return;
-      if (message === '') return;
-      if (message) {
-        this.#absorb();
-        this.#detach();
-        this.#release(recognition);
-        this.wanted = false;
-        this.#setListening(false);
-        this.#stopWatching();
-        this.onError(message);
-        return;
-      }
-      // an unknown hiccup: let onend decide whether to try again
+      this.#handleError((event && event.error) || '', session);
     };
     recognition.onend = () => {
       if (this.session !== session) return;
@@ -244,7 +264,7 @@ export class Dictation {
       }
       // the browser stopped on its own — hearing us out is not the same as
       // the user switching the mic off, so start listening again
-      this.#scheduleRestart();
+      this.#scheduleRestart(session);
     };
 
     this.startedAt = Date.now();
@@ -254,10 +274,135 @@ export class Dictation {
       // live straight away rather than looking dead after a tap
       this.#setListening(true);
     } catch {
-      // "already started" right after the previous session ended: retry shortly
+      // "already started" right after the previous session let go: retry shortly
       this.session = null;
-      this.#scheduleRestart();
+      this.#retrySoon();
     }
+  }
+
+  #handleError(code, session) {
+    // silence is not an error: the next session simply starts listening again
+    if (code === 'no-speech' || code === 'aborted') return;
+
+    if (code === 'language-not-supported') {
+      if (this.lang !== FALLBACK_LANG) {
+        this.lang = FALLBACK_LANG;
+        this.onLang(FALLBACK_LANG);
+        this.onHint(HINTS.language);
+        this.#respawn();
+        return;
+      }
+      this.#fail(MESSAGES.language);
+      return;
+    }
+
+    if (code === 'audio-capture') {
+      // there is no microphone to ask again for
+      this.#fail(MESSAGES.noMic);
+      return;
+    }
+
+    if (!session.manual) {
+      // a refusal on an automatic restart says nothing about the permission —
+      // it just means the browser wants another tap. Never call that "blocked".
+      if (code === 'network') this.#pause(HINTS.offline);
+      else if (code === 'service-not-allowed') this.#pause(HINTS.serviceAuto);
+      else this.#pause(HINTS.blockedAuto);
+      return;
+    }
+
+    if (code === 'network') {
+      this.#fail(MESSAGES.network);
+      return;
+    }
+    if (code === 'service-not-allowed') {
+      this.#fail(MESSAGES.service);
+      return;
+    }
+    if (code === 'audio-busy') {
+      this.#fail(MESSAGES.busy);
+      return;
+    }
+    if (code === 'not-allowed') {
+      // inside another app's browser there is no permission to grant: the mic
+      // is off for the whole panel, so say that instead of sending the user
+      // hunting through settings that do not have it
+      if (this.#inAppBrowser()) {
+        this.#fail(MESSAGES.inApp);
+        return;
+      }
+      // the recogniser's own permission check is unreliable on Android: ask
+      // for the microphone properly, once, and listen again if it is given
+      if (!this.probed) {
+        this.probed = true;
+        this.#askForMicrophone().then((outcome) => {
+          if (outcome === 'ok') {
+            this.wanted = true;
+            this.retries = 0;
+            this.silent = 0;
+            this.#releaseSession();
+            this.#spawn(false);
+            return;
+          }
+          if (outcome === 'missing') this.#fail(MESSAGES.noMic);
+          else if (outcome === 'denied') this.#fail(MESSAGES.blocked);
+          else this.#refusedMessage().then((message) => this.#fail(message));
+        });
+        return;
+      }
+      this.#refusedMessage().then((message) => this.#fail(message));
+      return;
+    }
+    // an unknown hiccup: let onend decide whether to try again
+  }
+
+  /** Is this page running inside another app's built-in browser? */
+  #inAppBrowser() {
+    const ua = (this.win && this.win.navigator && this.win.navigator.userAgent) || '';
+    // an Android WebView is marked with "; wv" — and its UA also carries "GSA/"
+    // only in the Google app, so match the WebView flag on its own there
+    return IN_APP_BROWSER.test(ua);
+  }
+
+  /**
+   * Ask the browser for the microphone the ordinary way. If that is allowed,
+   * the recogniser was simply being precious and can be started again; if it
+   * is refused, the user has a setting to change and we can say which.
+   *
+   * @returns {Promise<'ok'|'denied'|'missing'|'unknown'>}
+   */
+  async #askForMicrophone() {
+    const media = this.win && this.win.navigator && this.win.navigator.mediaDevices;
+    if (!media || typeof media.getUserMedia !== 'function') return 'unknown';
+    try {
+      const stream = await media.getUserMedia({ audio: true });
+      if (stream && typeof stream.getTracks === 'function') {
+        for (const track of stream.getTracks()) track.stop();
+      }
+      return 'ok';
+    } catch (error) {
+      const name = (error && error.name) || '';
+      if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') return 'denied';
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'missing';
+      return 'unknown';
+    }
+  }
+
+  /**
+   * Why was the microphone refused? Only the permission store can say whether
+   * it is genuinely blocked or the browser simply wants another gesture.
+   */
+  async #refusedMessage() {
+    const permissions = this.win && this.win.navigator && this.win.navigator.permissions;
+    if (!permissions || typeof permissions.query !== 'function') return MESSAGES.refused;
+    try {
+      const status = await permissions.query({ name: 'microphone' });
+      if (status && status.state === 'denied') return MESSAGES.blocked;
+      if (status && status.state === 'granted') return MESSAGES.stopped;
+    } catch {
+      /* permission names are not queryable everywhere */
+    }
+    return MESSAGES.refused;
   }
 
   /**
@@ -283,31 +428,70 @@ export class Dictation {
     this.onText({ finalText, interim });
   }
 
-  #scheduleRestart() {
+  /** A start() that was refused outright gets a couple of quick tries. */
+  #retrySoon() {
     if (!this.wanted) return;
-    const quick = Date.now() - this.startedAt < 900;
-    this.stalls = quick ? this.stalls + 1 : 0;
-    if (this.stalls > 6) {
-      this.#fail('busy');
+    this.retries += 1;
+    if (this.retries > 3) {
+      this.#pause(HINTS.restart);
       return;
     }
     clearTimeout(this.timer);
-    const delay = quick ? Math.min(180 * this.stalls, 2000) : 120;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.#spawn();
+      this.#spawn(false);
+    }, 250);
+  }
+
+  /**
+   * Start listening again, slowly, and stop asking if the microphone keeps
+   * coming back empty — repeated silent sessions are what browsers start
+   * refusing.
+   */
+  #scheduleRestart(session) {
+    if (!this.wanted) return;
+    const heard = Boolean(session && session.heardSomething);
+    this.silent = heard ? 0 : this.silent + 1;
+    if (this.silent > 3) {
+      this.#pause(HINTS.silent);
+      return;
+    }
+    clearTimeout(this.timer);
+    const delay = heard ? 120 : Math.min(400 + 350 * this.silent, 2000);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.#spawn(false);
     }, delay);
   }
 
-  #fail(code) {
+  /** Nothing went wrong, but the microphone needs a tap: say so quietly. */
+  #pause(hint) {
     this.wanted = false;
+    this.silent = 0;
     clearTimeout(this.timer);
     this.timer = null;
     this.#releaseSession();
     this.#setListening(false);
     this.#stopWatching();
-    const message = SPEECH_ERRORS[code] || '';
-    if (message) this.onError(message);
+    this.onHint(hint || HINTS.restart);
+  }
+
+  /** Something only the user can fix: one clear message. */
+  #fail(message) {
+    this.wanted = false;
+    this.silent = 0;
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.#releaseSession();
+    this.#setListening(false);
+    this.#stopWatching();
+    if (!message) return;
+    this.onError(message);
+    // every phone keyboard can dictate into a text box, so a browser that
+    // cannot is not the end of the story
+    if (message === MESSAGES.blocked || message === MESSAGES.service || message === MESSAGES.inApp) {
+      this.onHint('Or use the mic key on your keyboard');
+    }
   }
 
   #setListening(on) {

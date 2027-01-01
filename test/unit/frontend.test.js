@@ -5080,11 +5080,12 @@ test('the + popup can be dictated into, in English or Bengali', async () => {
     assert.equal(elements['#choose-entry-expense-text'].value, 'Chhobir jonno 500 taka');
     assert.equal(elements['#choose-entry-shoot-text'].value, '29/12 Sonarpur\nDudh kheyechhe myao', 'shooting text is untouched');
 
-    // a blocked microphone says so instead of failing silently
+    // a microphone the browser refuses says so instead of failing silently
     assert.equal(chooser.dictating, 'expense');
     bengali.onerror({ error: 'not-allowed' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(errors.length, 1);
-    assert.match(errors[0], /Microphone access is blocked/);
+    assert.match(errors[0], /microphone/i);
     assert.equal(micExpense.classList.contains('is-listening'), false, 'the mic turns itself off');
 
     // leaving the popup stops the microphone
@@ -5292,18 +5293,69 @@ test('the microphone keeps listening when the browser stops on its own', async (
   assert.equal(sessions.at(-1).started, true, 'back in the app it listens again without a second tap');
   returning.end();
 
-  // a blocked microphone says so once and stops asking
+  // a refusal that lands on an automatic restart is not "access blocked": it
+  // just needs the user's tap, so it is a quiet hint and never a toast
   sessions.length = 0;
-  const blocked = [];
-  const denied = new Dictation({ win, onText() {}, onState() {}, onError: (m) => blocked.push(m) });
-  denied.begin('en-IN');
-  sessions.at(-1).onerror({ error: 'not-allowed' });
-  assert.equal(blocked.length, 1);
-  assert.match(blocked[0], /Microphone access is blocked/);
-  assert.equal(denied.active, false, 'it does not keep trying a refused microphone');
-  const countAfterDenial = sessions.length;
+  doc.addEventListener = (type, fn) => docHandlers.set(type, fn);
+  const hints = [];
+  const toast = [];
+  const autoRefused = new Dictation({
+    win,
+    onText() {},
+    onState() {},
+    onError: (m) => toast.push(m),
+    onHint: (text) => hints.push(text)
+  });
+  autoRefused.begin('en-IN');
+  const firstTap = sessions.at(-1);
+  firstTap.onend(); // the browser stops on its own…
+  await wait(850);
+  assert.notEqual(sessions.at(-1), firstTap, '…and listening starts again by itself');
+  sessions.at(-1).onerror({ error: 'not-allowed' }); // …then refuses that restart
+  assert.deepEqual(toast, [], 'a refused restart does not accuse the user of blocking the mic');
+  assert.equal(hints.at(-1), 'The mic was refused — tap it to try again');
+  assert.equal(autoRefused.active, false);
+  const countAfterAuto = sessions.length;
   await wait(320);
-  assert.equal(sessions.length, countAfterDenial, 'no restart after a refusal');
+  assert.equal(sessions.length, countAfterAuto, 'and it stops asking until the next tap');
+
+  // a tap that is refused says why, judged by what the permission store knows
+  const refusalFor = async (state) => {
+    sessions.length = 0;
+    const messages = [];
+    const permissions = {
+      query: async ({ name }) => (name === 'microphone' ? { state } : { state: 'prompt' })
+    };
+    const tapped = new Dictation({
+      win: { SpeechRecognition: FakeRecognition, document: doc, navigator: { permissions } },
+      onText() {},
+      onState() {},
+      onError: (m) => messages.push(m)
+    });
+    tapped.begin('en-IN');
+    sessions.at(-1).onerror({ error: 'not-allowed' });
+    await wait(20);
+    return { messages, dictation: tapped };
+  };
+
+  const denied = await refusalFor('denied');
+  assert.equal(denied.messages.length, 1);
+  assert.match(denied.messages[0], /Microphone access is blocked for this site/, 'a truly blocked mic is named as such');
+  assert.equal(denied.dictation.active, false, 'it does not keep trying a refused microphone');
+
+  const granted = await refusalFor('granted');
+  assert.equal(granted.messages.length, 1);
+  assert.doesNotMatch(granted.messages[0], /blocked/i, 'a permitted mic is never called blocked');
+  assert.match(granted.messages[0], /stopped listening — tap the mic to start again/);
+
+  // …and with no permission store to ask, it stays honest rather than guessing
+  sessions.length = 0;
+  const unsure = [];
+  const guessed = new Dictation({ win, onText() {}, onState() {}, onError: (m) => unsure.push(m) });
+  guessed.begin('en-IN');
+  sessions.at(-1).onerror({ error: 'not-allowed' });
+  await wait(20);
+  assert.match(unsure[0], /did not take the microphone/);
 
   // "no speech" is not an error — it just starts listening again
   sessions.length = 0;
@@ -5313,7 +5365,148 @@ test('the microphone keeps listening when the browser stops on its own', async (
   sessions.at(-1).onerror({ error: 'no-speech' });
   assert.deepEqual(quiet, [], 'silence is never reported as a failure');
   sessions.at(-1).onend();
-  await wait(320);
+  await wait(800);
   assert.equal(sessions.at(-1).started, true, 'it is listening again');
   patient.end();
+
+  // a microphone that keeps coming back empty is left alone instead of hammered
+  sessions.length = 0;
+  const tired = [];
+  const empty = new Dictation({ win, onText() {}, onState() {}, onError: (m) => tired.push(m), onHint: (t) => tired.push(t) });
+  empty.begin('en-IN');
+  for (let i = 0; i < 4; i += 1) {
+    const live = sessions.at(-1);
+    assert.equal(live.started, true, `session ${i + 1} is listening`);
+    live.onend();
+    // each silent ending waits a little longer before the next try
+    await wait(i === 0 ? 800 : i === 1 ? 1200 : 1600);
+  }
+  assert.equal(empty.active, false, 'it stops restarting a silent microphone');
+  assert.match(tired.at(-1), /Tap the mic when you are ready/);
+
+  // a phone with no Bengali engine falls back to English and says so
+  sessions.length = 0;
+  const langs = [];
+  const fallbackHints = [];
+  const fallback = new Dictation({
+    win,
+    onText() {},
+    onState() {},
+    onError() {},
+    onHint: (t) => fallbackHints.push(t),
+    onLang: (l) => langs.push(l)
+  });
+  fallback.begin('bn-IN');
+  sessions.at(-1).onerror({ error: 'language-not-supported' });
+  assert.deepEqual(langs, ['en-IN'], 'the switch moves itself to English');
+  assert.match(fallbackHints.at(-1), /Bengali is not on this device/);
+  await wait(40);
+  assert.equal(sessions.at(-1).lang, 'en-IN', 'and it listens in English');
+  fallback.end();
+});
+
+test('a refused microphone is asked for properly, once, before giving up', async () => {
+  const { Dictation } = await load('core/speech.js');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const sessions = [];
+  class FakeRecognition {
+    constructor() { this.started = false; sessions.push(this); }
+    start() { this.started = true; if (this.onstart) this.onstart(); }
+    stop() { this.started = false; }
+    abort() { this.started = false; }
+  }
+  const doc = { hidden: false, addEventListener() {}, removeEventListener() {} };
+
+  const run = async ({ getUserMedia }) => {
+    sessions.length = 0;
+    const errors = [];
+    const hints = [];
+    const win = {
+      SpeechRecognition: FakeRecognition,
+      document: doc,
+      navigator: { mediaDevices: { getUserMedia } }
+    };
+    const dictation = new Dictation({
+      win,
+      onText() {},
+      onState() {},
+      onError: (m) => errors.push(m),
+      onHint: (t) => hints.push(t)
+    });
+    dictation.begin('en-IN');
+    sessions.at(-1).onerror({ error: 'not-allowed' });
+    await wait(30);
+    return { errors, hints, dictation };
+  };
+
+  // the recogniser was being precious but the microphone is fine: listen again
+  const stopped = [];
+  const allowed = await run({
+    getUserMedia: async () => ({ getTracks: () => [{ stop: () => stopped.push('track') }] })
+  });
+  assert.deepEqual(allowed.errors, [], 'a permission the browser then grants is not reported as a failure');
+  assert.equal(stopped.length, 1, 'the probe lets go of the microphone straight away');
+  assert.equal(allowed.dictation.active, true, 'and dictation is listening again');
+  assert.equal(sessions.at(-1).started, true);
+
+  // truly denied: say it is blocked, with no second probe
+  const denial = Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+  const blocked = await run({ getUserMedia: async () => Promise.reject(denial) });
+  assert.equal(blocked.errors.length, 1);
+  assert.match(blocked.errors[0], /Microphone access is blocked for this site/);
+  assert.equal(blocked.dictation.active, false);
+  assert.match(blocked.hints.at(-1), /mic key on your keyboard/, 'a keyboard still dictates into the box');
+
+  // no microphone on the device
+  const missingError = Object.assign(new Error('missing'), { name: 'NotFoundError' });
+  const missing = await run({ getUserMedia: async () => Promise.reject(missingError) });
+  assert.match(missing.errors[0], /No microphone was found/);
+
+  // inside another app's built-in browser there is nothing to grant, so the
+  // message points at Chrome / Safari instead of at settings
+  sessions.length = 0;
+  const inAppErrors = [];
+  let inAppProbes = 0;
+  const inApp = new Dictation({
+    win: {
+      SpeechRecognition: FakeRecognition,
+      document: doc,
+      navigator: {
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-A546E; wv) AppleWebKit/537.36 Chrome/120 Instagram',
+        mediaDevices: { getUserMedia: async () => { inAppProbes += 1; return Promise.reject(denial); } }
+      }
+    },
+    onText() {},
+    onState() {},
+    onError: (m) => inAppErrors.push(m)
+  });
+  inApp.begin('en-IN');
+  sessions.at(-1).onerror({ error: 'not-allowed' });
+  await wait(30);
+  assert.equal(inAppProbes, 0, 'no pointless permission prompt inside an app');
+  assert.match(inAppErrors[0], /Open this page in Chrome or Safari/);
+
+  // and the probe is only ever made once per tap, so a phone that refuses
+  // cannot be looped through permission prompts
+  let probes = 0;
+  sessions.length = 0;
+  const win = {
+    SpeechRecognition: FakeRecognition,
+    document: doc,
+    navigator: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          probes += 1;
+          return Promise.reject(denial);
+        }
+      }
+    }
+  };
+  const dictation = new Dictation({ win, onText() {}, onState() {}, onError() {} });
+  dictation.begin('en-IN');
+  sessions.at(-1).onerror({ error: 'not-allowed' });
+  await wait(30);
+  assert.equal(probes, 1, 'one prompt, not a stream of them');
+  assert.equal(dictation.active, false);
 });
