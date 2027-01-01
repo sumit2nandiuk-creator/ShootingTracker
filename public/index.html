@@ -5,7 +5,7 @@
   <!-- the layout is built for one screen width: no pinch, no double-tap zoom -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Financial Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=82" />
+  <link rel="stylesheet" href="css/app.css?v=83" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -504,9 +504,12 @@
         </button>
       </div>
       <div class="choose-entry-dictate" id="choose-entry-dictate">
-        <span class="muted small">Speak in</span>
-        <button type="button" class="seg-btn is-on" data-speech-lang="en-IN">English</button>
-        <button type="button" class="seg-btn" data-speech-lang="bn-IN">বাংলা</button>
+        <span class="dictate-status" id="choose-entry-dictate-status" aria-live="polite"></span>
+        <span class="dictate-lang">
+          <span class="muted small">Speak in</span>
+          <button type="button" class="seg-btn is-on" data-speech-lang="en-IN">English</button>
+          <button type="button" class="seg-btn" data-speech-lang="bn-IN">বাংলা</button>
+        </span>
       </div>
       <div class="choose-entry-paste shoot">
         <label class="choose-entry-paste-label" for="choose-entry-shoot-text">Shooting entry</label>
@@ -705,6 +708,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=103"></script>
+  <script type="module" src="js/app/main.js?v=104"></script>
 </body>
 </html>

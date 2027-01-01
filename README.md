@@ -36,7 +36,10 @@ that adds a shoot from anywhere.
   only expenses. Instead of typing you can **speak**: the mic beside each **Read** button dictates
   into that box (using the browser's own speech recognition, so no key and nothing to pay for) and
   appends to whatever is already typed, and the **Speak in / English · বাংলা** switch above the boxes
-  picks the language — English and Bengali are both understood, and the choice is remembered. The
+  picks the language — English and Bengali are both understood, and the choice is remembered. The mic
+  stays live until it is tapped again: when the browser ends a session by itself (a pause, the tab
+  going away, Safari finishing a phrase) a new one starts and keeps what was already heard, and a
+  **Listening…** note sits above the boxes so the state is never a guess. The
   controls only appear where the browser offers speech (Chrome, Edge, Safari); where it does not they
   are left out rather than shown as a button that does nothing. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
   title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in
