@@ -4940,3 +4940,118 @@ test('the app is locked to one scale', async () => {
   listeners.gesturestart(event([]));
   assert.equal(prevented, 2, 'iOS gesture events are cancelled too');
 });
+
+test('the expense ledger shows one row per date with its total, opening to the entries', async () => {
+  const { ExpensesView } = await load('ui/expenses-view.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+
+  const classList = () => {
+    const values = new Set();
+    return {
+      values,
+      add: (v) => values.add(v),
+      remove: (v) => values.delete(v),
+      contains: (v) => values.has(v),
+      toggle: (v, on) => (on ? values.add(v) : values.delete(v))
+    };
+  };
+  const panel = { style: {}, scrollHeight: 132, inert: true, addEventListener() {}, removeEventListener() {} };
+  const button = { attrs: {}, setAttribute(name, value) { this.attrs[name] = value; } };
+  const day = {
+    classList: classList(),
+    querySelector: (sel) => (sel.includes('expense-day-panel') ? panel : sel.includes('toggle') ? button : null)
+  };
+  const list = {
+    innerHTML: '',
+    addEventListener() {},
+    querySelector: (sel) => (sel.includes('2027-01-01') ? day : null)
+  };
+  const summary = { innerHTML: '' };
+  const count = { textContent: '' };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (sel) =>
+        ({
+          '#expense-modal': { addEventListener() {} },
+          '#expense-form': null,
+          '#expenses-list': list,
+          '#expenses-summary': summary,
+          '#expenses-count': count
+        })[sel] || null,
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    value: (fn) => {
+      fn();
+      return 1;
+    }
+  });
+
+  try {
+    const view = new ExpensesView({ api: {}, actions: {}, today: () => new Date(2027, 0, 2) });
+    view.mount();
+    view.render([
+      { id: 1, expense_date: '2027-01-01', details: 'Cab', amount: 550 },
+      { id: 2, expense_date: '2027-01-01', details: 'Cab', amount: 480 },
+      { id: 3, expense_date: '2026-12-31', details: 'Putu pocket', amount: 3000 },
+      { id: 4, expense_date: '2026-12-31', details: 'Auto', amount: 15 }
+    ]);
+
+    const html = list.innerHTML;
+    // one row per date, not one per expense
+    assert.equal((html.match(/data-expense-day-toggle=/g) || []).length, 2, 'two dates, two rows');
+    assert.equal((html.match(/class="expense-day-entry"/g) || []).length, 4, 'every expense is kept, inside its day');
+    assert.match(html, /data-expense-day-toggle="2027-01-01"[\s\S]*?1 Jan[\s\S]*?2 entries[\s\S]*?₹1,030/, 'the day row totals its entries');
+    assert.match(html, /data-expense-day-toggle="2026-12-31"[\s\S]*?31 Dec[\s\S]*?₹3,015/);
+    assert.match(html, /data-expense-day-toggle="2027-01-01"[^>]*aria-expanded="false"/, 'closed to start with');
+    assert.match(html, /class="expense-day-panel"[^>]*inert/, 'a closed panel is not reachable by keyboard');
+
+    // the entries stay under their own date, with their own buttons
+    const january = html.slice(html.indexOf('data-expense-day="2027-01-01"'), html.indexOf('data-expense-day="2026-12-31"'));
+    assert.match(january, /Cab/);
+    assert.match(january, /₹550/);
+    assert.match(january, /₹480/);
+    assert.match(january, /data-edit-expense="1"/);
+    assert.match(january, /data-delete-expense="2"/);
+    assert.doesNotMatch(january, /Putu pocket/, 'the other date is not inside this one');
+
+    // month heads and the KPI cards still add up
+    assert.match(html, /Jan 2027[\s\S]*?₹1,030/);
+    assert.match(html, /Dec 2026[\s\S]*?₹3,015/);
+    assert.match(summary.innerHTML, /Total Expenses[\s\S]*?₹4,045/);
+    assert.match(summary.innerHTML, /4 entries/);
+
+    // opening a date slides its own height open and tells the screen reader
+    view.toggleDay('2027-01-01');
+    assert.equal(day.classList.contains('is-open'), true);
+    assert.equal(button.attrs['aria-expanded'], 'true');
+    assert.equal(panel.style.maxHeight, '132px', 'the slide matches what is inside, not a guessed maximum');
+    assert.equal(panel.inert, false, 'the entries can be tabbed into once open');
+    assert.equal(view.openDays.has('2027-01-01'), true);
+
+    // …and tapping it again closes it
+    view.toggleDay('2027-01-01');
+    assert.equal(day.classList.contains('is-open'), false);
+    assert.equal(button.attrs['aria-expanded'], 'false');
+    assert.equal(panel.style.maxHeight, '0px');
+    assert.equal(panel.inert, true);
+    assert.equal(view.openDays.has('2027-01-01'), false);
+
+    // the slide is animated, and quiet for anyone who asked for less motion
+    const css = require('node:fs').readFileSync(path.join(__dirname, '..', '..', 'public/css/app.css'), 'utf8');
+    assert.match(css, /\.expense-day-panel \{[^}]*max-height: 0;[^}]*transition: max-height \.26s ease/);
+    assert.match(css, /\.expense-day\.is-open \.expense-day-chevron \{ transform: rotate\(90deg\); \}/);
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.expense-day-panel, \.expense-day-chevron, \.expense-day-row \{ transition: none; \}/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', originalRaf);
+    else delete globalThis.requestAnimationFrame;
+  }
+});

@@ -55,6 +55,12 @@ that adds a shoot from anywhere.
   lives in one object — `MESSAGE_RULES` in `server/domain/message-parser.js` — so a new word someone types
   is a one-line change plus a test case. A bare **name and price** counts too: `Bubu 30`, `Kfc - 154`,
   `Cha badam 20` are all expenses without needing a keyword.
+- **Expense ledger, one row per day** — the Expenses tab groups by month and then shows a **single row
+  per date** carrying that day's total and how many entries make it up. Tapping a date slides the
+  entries open underneath (each with its own Edit and Delete), and tapping again closes it; the slide
+  is measured from the panel's own height so it never clips, and the open days stay open when an
+  expense is edited or deleted. The month head still carries the month's total, and the two cards
+  above show all-time and this-month totals.
 - **First-login tour** — a newly created account gets a short, skippable **spotlight tour** of the app
   (dashboard → filters → calendar → shoots → new shoot) on its first login; it is recorded in
   `app_users.tour_completed` and never shown again. It is mobile-first: the spotlight and the card are

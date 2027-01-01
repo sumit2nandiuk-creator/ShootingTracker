@@ -6,6 +6,9 @@ const EDIT_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 const DELETE_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
+const CHEVRON_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+const EXPAND_MS = 260;
 
 /**
  * The simple expense ledger: a date, details and an amount — nothing to do
@@ -22,6 +25,9 @@ export class ExpensesView {
     this.list = $('#expenses-list');
     this.saving = false;
     this.expenses = [];
+    // which dates are open, kept across re-renders so an edit does not slam
+    // the day shut under the user's finger
+    this.openDays = new Set();
   }
 
   mount() {
@@ -39,6 +45,11 @@ export class ExpensesView {
       this.save();
     });
     this.list?.addEventListener('click', (event) => {
+      const day = event.target.closest('[data-expense-day-toggle]');
+      if (day) {
+        this.toggleDay(day.dataset.expenseDayToggle);
+        return;
+      }
       const edit = event.target.closest('[data-edit-expense]');
       if (edit) {
         const expense = this.expenses.find((e) => String(e.id) === edit.dataset.editExpense);
@@ -82,34 +93,134 @@ export class ExpensesView {
       return;
     }
 
-    const groups = new Map();
+    // one row per date, with that day's total; the entries hide under it
+    const months = new Map();
     for (const expense of expenses) {
-      const ym = String(expense.expense_date).slice(0, 7);
-      if (!groups.has(ym)) groups.set(ym, []);
-      groups.get(ym).push(expense);
+      const key = String(expense.expense_date || '').slice(0, 10);
+      const ym = key.slice(0, 7);
+      if (!months.has(ym)) months.set(ym, new Map());
+      const days = months.get(ym);
+      if (!days.has(key)) days.set(key, []);
+      days.get(key).push(expense);
     }
 
-    this.list.innerHTML = [...groups.entries()]
-      .map(([ym, rows]) => {
-        const monthSum = rows.reduce((sum, e) => sum + (+e.amount || 0), 0);
+    this.list.innerHTML = [...months.entries()]
+      .map(([ym, days]) => {
+        const monthSum = [...days.values()]
+          .flat()
+          .reduce((sum, e) => sum + (+e.amount || 0), 0);
+        const dayRows = [...days.entries()]
+          .map(([key, rows]) => this.#dayHtml(key, rows))
+          .join('');
         return `<div class="expense-group">
           <div class="expense-group-head"><span>${escapeHtml(formatMonth(ym))}</span><span>${formatMoney(monthSum)}</span></div>
-          ${rows
-            .map(
-              (expense) => `<div class="expense-row" data-id="${expense.id}">
-                <span class="expense-date">${escapeHtml(formatShortDate(expense.expense_date))}</span>
-                <span class="expense-details">${escapeHtml(expense.details)}</span>
-                <span class="expense-amount">${formatMoney(expense.amount)}</span>
-                <span class="expense-actions">
-                  <button type="button" class="btn btn-ghost icon-btn" data-edit-expense="${expense.id}" title="Edit expense" aria-label="Edit expense">${EDIT_ICON}</button>
-                  <button type="button" class="btn btn-ghost icon-btn" data-delete-expense="${expense.id}" title="Delete expense" aria-label="Delete expense">${DELETE_ICON}</button>
-                </span>
-              </div>`
-            )
-            .join('')}
+          ${dayRows}
         </div>`;
       })
       .join('');
+
+    // whatever was open before the re-render opens again, without animating
+    for (const key of this.openDays) {
+      const day = this.#dayElement(key);
+      if (!day) continue;
+      day.classList.add('is-open');
+      const panel = day.querySelector('.expense-day-panel');
+      if (panel) {
+        panel.style.maxHeight = 'none';
+        panel.inert = false;
+      }
+      const button = day.querySelector('[data-expense-day-toggle]');
+      if (button) button.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  /** One date's row and the entries that unfold under it. */
+  #dayHtml(key, rows) {
+    const total = rows.reduce((sum, e) => sum + (+e.amount || 0), 0);
+    const open = this.openDays.has(key);
+    const count = `${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}`;
+    const entries = rows
+      .map(
+        (expense) => `<div class="expense-day-entry">
+            <span class="expense-details">${escapeHtml(expense.details)}</span>
+            <span class="expense-amount">${formatMoney(expense.amount)}</span>
+            <span class="expense-actions">
+              <button type="button" class="btn btn-ghost icon-btn" data-edit-expense="${expense.id}" title="Edit expense" aria-label="Edit expense">${EDIT_ICON}</button>
+              <button type="button" class="btn btn-ghost icon-btn" data-delete-expense="${expense.id}" title="Delete expense" aria-label="Delete expense">${DELETE_ICON}</button>
+            </span>
+          </div>`
+      )
+      .join('');
+    return `<div class="expense-day${open ? ' is-open' : ''}" data-expense-day="${key}">
+        <button type="button" class="expense-day-row" data-expense-day-toggle="${key}"
+                aria-expanded="${open}" aria-controls="expense-day-${key}">
+          <span class="expense-day-date">${escapeHtml(formatShortDate(key))}</span>
+          <span class="expense-day-meta">${count}</span>
+          <span class="expense-day-total">${formatMoney(total)}</span>
+          <span class="expense-day-chevron" aria-hidden="true">${CHEVRON_ICON}</span>
+        </button>
+        <div class="expense-day-panel" id="expense-day-${key}" role="region" aria-label="${escapeHtml(
+          formatShortDate(key)
+        )} expenses"${open ? '' : ' inert'}>
+          <div class="expense-day-entries">${entries}</div>
+        </div>
+      </div>`;
+  }
+
+  #dayElement(key) {
+    return this.list?.querySelector(`.expense-day[data-expense-day="${key}"]`) || null;
+  }
+
+  /**
+   * Open or close one date, growing the panel to its own height so the slide
+   * matches what is inside it rather than a guessed maximum.
+   *
+   * @param {string} key `YYYY-MM-DD`
+   */
+  toggleDay(key) {
+    const day = this.#dayElement(key);
+    if (!day) return;
+    const panel = day.querySelector('.expense-day-panel');
+    const button = day.querySelector('[data-expense-day-toggle]');
+    const open = !day.classList.contains('is-open');
+    if (button) button.setAttribute('aria-expanded', String(open));
+    if (open) this.openDays.add(key);
+    else this.openDays.delete(key);
+    if (!panel) return;
+
+    if (open) {
+      panel.inert = false;
+      day.classList.add('is-open');
+      const height = panel.scrollHeight || 0;
+      panel.style.maxHeight = `${height}px`;
+      // once it is fully open let it size itself, so a later reflow is not
+      // clipped by a height measured earlier
+      this.#settle(panel, () => day.classList.contains('is-open'));
+    } else {
+      panel.inert = true;
+      panel.style.maxHeight = `${panel.scrollHeight || 0}px`;
+      requestAnimationFrame(() => {
+        day.classList.remove('is-open');
+        panel.style.maxHeight = '0px';
+      });
+    }
+  }
+
+  /** After the slide, drop the measured height (with a timer as a fallback). */
+  #settle(panel, stillOpen) {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      panel.removeEventListener('transitionend', onEnd);
+      clearTimeout(timer);
+      if (stillOpen()) panel.style.maxHeight = 'none';
+    };
+    const onEnd = (event) => {
+      if (!event || !event.propertyName || event.propertyName === 'max-height') finish();
+    };
+    const timer = setTimeout(finish, EXPAND_MS + 90);
+    panel.addEventListener('transitionend', onEnd);
   }
 
   openCreate(dateKey = null) {
