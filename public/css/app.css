@@ -2125,24 +2125,63 @@ body.tour-open { overflow: hidden; }
 .net-legend-positive, .net-legend-negative { background: var(--green); }
 .net-legend-negative { background: var(--red); }
 
-/* Simple expense list grouped by month. */
+/* Expense ledger: a month head, then one row per date with that day's total.
+   Tapping a date unfolds the entries it is made of. */
 .expenses-list { display: flex; flex-direction: column; gap: 18px; }
 .expense-group-head {
   display: flex; justify-content: space-between;
   font-size: 12px; font-weight: 700; color: var(--muted);
   letter-spacing: .3px; padding: 0 2px 8px; border-bottom: 1px solid var(--line);
 }
-.expense-row {
-  display: grid; grid-template-columns: 46px minmax(0, 1fr) auto auto;
-  align-items: center; gap: 10px; padding: 11px 2px;
-  border-bottom: 1px solid var(--line);
+.expense-day { border-bottom: 1px solid var(--line); }
+.expense-day:last-child { border-bottom: 0; }
+.expense-day-row {
+  width: 100%;
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) 12px;
+  align-items: center; gap: 9px;
+  padding: 12px 2px;
+  background: none; border: 0; border-radius: 8px;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+  transition: background .14s ease;
 }
-.expense-row:last-child { border-bottom: 0; }
-.expense-date { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.expense-day-row:hover { background: var(--surface-2); }
+.expense-day-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.expense-day-date { font-size: 13px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.expense-day-meta { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.expense-day-total {
+  justify-self: end; font-size: 14px; font-weight: 700; color: var(--red);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.expense-day-chevron { display: inline-flex; color: var(--muted); transition: transform .24s ease; }
+.expense-day-chevron svg { width: 13px; height: 13px; }
+.expense-day.is-open .expense-day-chevron { transform: rotate(90deg); }
+/* the slide: height set from the panel's own content, so it never clips */
+.expense-day-panel {
+  overflow: hidden;
+  max-height: 0;
+  opacity: 0;
+  transition: max-height .26s ease, opacity .2s ease;
+}
+.expense-day.is-open .expense-day-panel { opacity: 1; }
+.expense-day-entries {
+  display: flex; flex-direction: column;
+  margin: 0 0 10px; padding-left: 13px;
+  border-left: 2px solid var(--line-2);
+}
+.expense-day-entry {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center; gap: 8px; padding: 8px 0;
+}
+.expense-day-entry:first-child { padding-top: 4px; }
+.expense-day-entry .expense-details { font-size: 13.5px; }
+.expense-day-entry .expense-amount { font-size: 13.5px; }
 .expense-details { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .expense-amount { font-size: 14px; font-weight: 700; color: var(--red); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .expense-actions { display: flex; gap: 2px; }
 .expense-actions .btn { padding: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  .expense-day-panel, .expense-day-chevron, .expense-day-row { transition: none; }
+}
 .expense-actions svg { width: 16px; height: 16px; }
 
 /* The + button's income / expense chooser. */
