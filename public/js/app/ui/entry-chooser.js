@@ -50,6 +50,7 @@ export class EntryChooser {
     this.dictating = null;
     this.dictationBase = '';
     this.statusEl = null;
+    this.dictationHint = '';
   }
 
   /** Does this browser let the user dictate? */
@@ -92,7 +93,19 @@ export class EntryChooser {
     this.#syncLanguageButtons();
     this.dictation = new Dictation({
       onText: ({ finalText, interim }) => this.#showDictation(finalText, interim),
-      onState: (listening) => this.#syncMicButtons(listening),
+      onState: () => this.#syncMicButtons(),
+      // a hint stays in the popup's top row: a refused restart is not an
+      // error the user has to be interrupted for
+      onHint: (text) => {
+        this.dictationHint = String(text || '');
+        this.#syncMicButtons();
+      },
+      // the phone has no Bengali engine, so the switch moves to English
+      onLang: (lang) => {
+        this.speechLang = SPEECH_LANGS.includes(lang) ? lang : 'en-IN';
+        writeSpeechLang(this.speechLang);
+        this.#syncLanguageButtons();
+      },
       onError: (message) => {
         if (this.actions && typeof this.actions.notifyError === 'function') this.actions.notifyError(message);
       }
@@ -127,17 +140,24 @@ export class EntryChooser {
     }
   }
 
-  #syncMicButtons(listening = false) {
+  #syncMicButtons() {
+    const listening = Boolean(this.dictating) && Boolean(this.dictation && this.dictation.listening);
     for (const button of this.micButtons) {
-      const on = Boolean(listening) && button.dataset.micKind === this.dictating;
+      const on = listening && button.dataset.micKind === this.dictating;
       button.classList.toggle('is-listening', on);
       button.setAttribute('aria-pressed', String(on));
       button.title = on ? 'Stop dictating' : 'Speak instead of typing';
     }
-    if (this.statusEl) {
-      this.statusEl.textContent = listening ? 'Listening…' : '';
-      this.statusEl.classList.toggle('is-on', Boolean(listening));
-    }
+    this.#showStatus(listening);
+  }
+
+  /** One line of truth in the popup: listening, a hint, or nothing at all. */
+  #showStatus(listening) {
+    if (!this.statusEl) return;
+    const text = listening ? 'Listening…' : this.dictationHint;
+    this.statusEl.textContent = text || '';
+    this.statusEl.classList.toggle('is-on', Boolean(listening));
+    this.statusEl.classList.toggle('is-hint', !listening && Boolean(text));
   }
 
   /** Put what was heard under whatever is already typed in the box. */
@@ -169,15 +189,17 @@ export class EntryChooser {
     if (!field) return;
     this.dictating = kind;
     this.dictationBase = String(field.value || '').trim();
-    this.#syncMicButtons(true);
+    this.dictationHint = '';
     this.dictation.begin(this.speechLang);
+    this.#syncMicButtons();
   }
 
   /** Microphone off — tapping the mic, reading a box, or leaving the popup. */
   stopDictation() {
     this.dictation?.end();
     this.dictating = null;
-    this.#syncMicButtons(false);
+    this.dictationHint = '';
+    this.#syncMicButtons();
   }
 
   /** The text sitting in one of the two boxes. */
