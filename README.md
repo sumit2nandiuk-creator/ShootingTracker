@@ -33,24 +33,7 @@ that adds a shoot from anywhere.
 - **Paste a message** — the **+** popup opens with two paste boxes above the Income / Expense choices,
   one for a **shooting entry** and one for an **expense** (each with example text that steps aside on
   tap). The boxes are read separately: the shooting box only ever produces entries, the expense box
-  only expenses. Instead of typing you can **speak**: the mic beside each **Read** button dictates
-  into that box (using the browser's own speech recognition, so no key and nothing to pay for) and
-  appends to whatever is already typed, and the **Speak in / English · বাংলা** switch above the boxes
-  picks the language — English and Bengali are both understood, and the choice is remembered. The mic
-  stays live until it is tapped again: when the browser ends a session by itself (a pause, the tab
-  going away, Safari finishing a phrase) a new one starts and keeps what was already heard, and a
-  **Listening…** note sits above the boxes so the state is never a guess. A microphone that keeps
-  coming back empty is left alone instead of being hammered (three silent sessions and it asks for a
-  tap), a restart the browser refuses is a quiet one-line hint rather than an error, and a genuine
-  refusal is judged properly: the app asks for the microphone the ordinary way once, then says either
-  **“allow it in the browser settings”** (really blocked), **“tap the mic to start again”** (permitted,
-  but the browser wanted a fresh gesture) or **“this browser has no speech service”**. Inside another
-  app's built-in browser (WhatsApp, Instagram, Facebook) the microphone is off for the whole panel, so
-  it says to open the page in Chrome or Safari instead of hunting through settings. On a phone with
-  no Bengali engine the switch falls back to English and says so, and whenever the browser cannot
-  dictate at all the note points at the keyboard's own mic key, which works in the same box. The
-  controls only appear where the browser offers speech (Chrome, Edge, Safari); where it does not they
-  are left out rather than shown as a button that does nothing. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
+  only expenses. A dated line with a price carries both, e.g. `31/12/27 xyz 1000` → **31 Dec 2027**,
   title **xyz**, payment **₹1,000**. It understands a forwarded WhatsApp text in
   English or Bengali and sorts it into **entries** (shows, rehearsals, venues, times) and **expenses**
   (date, details, amount). Everything lands in a preview first: each expense row has an editable

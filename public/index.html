@@ -5,7 +5,7 @@
   <!-- the layout is built for one screen width: no pinch, no double-tap zoom -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Financial Tracker</title>
-  <link rel="stylesheet" href="css/app.css?v=84" />
+  <link rel="stylesheet" href="css/app.css?v=81" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=7" />
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=7" />
   <link rel="apple-touch-icon" href="favicon.png?v=7" />
@@ -503,41 +503,21 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="choose-entry-dictate" id="choose-entry-dictate">
-        <span class="dictate-status" id="choose-entry-dictate-status" aria-live="polite"></span>
-        <span class="dictate-lang">
-          <span class="muted small">Speak in</span>
-          <button type="button" class="seg-btn is-on" data-speech-lang="en-IN">English</button>
-          <button type="button" class="seg-btn" data-speech-lang="bn-IN">বাংলা</button>
-        </span>
-      </div>
       <div class="choose-entry-paste shoot">
         <label class="choose-entry-paste-label" for="choose-entry-shoot-text">Shooting entry</label>
         <textarea id="choose-entry-shoot-text" class="choose-entry-textarea" rows="3" spellcheck="false"
           placeholder="29 Dec 2026 — Sonarpur, 6:30 pm — Dudh Kheyechhe Myao&#10;5 Jan 2027 — Academy, 7 pm — Shesh Proshno"></textarea>
-        <div class="choose-entry-paste-actions">
-          <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-shoot-text-preview" data-paste-kind="shoot">
-            Read shooting entry
-          </button>
-          <button type="button" class="cal-mic" id="btn-mic-shoot" data-mic-kind="shoot" aria-pressed="false"
-                  aria-label="Dictate the shooting entry" title="Speak instead of typing">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
-          </button>
-        </div>
+        <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-shoot-text-preview" data-paste-kind="shoot">
+          Read shooting entry
+        </button>
       </div>
       <div class="choose-entry-paste expense">
         <label class="choose-entry-paste-label" for="choose-entry-expense-text">Expense</label>
         <textarea id="choose-entry-expense-text" class="choose-entry-textarea" rows="3" spellcheck="false"
           placeholder="20/12 Hhh 555&#10;Cha badam -20&#10;spent 450 lights"></textarea>
-        <div class="choose-entry-paste-actions">
-          <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-expense-text-preview" data-paste-kind="expense">
-            Read expenses
-          </button>
-          <button type="button" class="cal-mic" id="btn-mic-expense" data-mic-kind="expense" aria-pressed="false"
-                  aria-label="Dictate the expense" title="Speak instead of typing">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
-          </button>
-        </div>
+        <button type="button" class="btn btn-primary choose-entry-paste-btn" id="btn-choose-expense-text-preview" data-paste-kind="expense">
+          Read expenses
+        </button>
       </div>
       <div class="choose-entry-divider"><span>or add one at a time</span></div>
       <p class="muted small choose-entry-note">What would you like to add?</p>
@@ -708,6 +688,6 @@
 
   <div id="toasts" class="toasts"></div>
 
-  <script type="module" src="js/app/main.js?v=105"></script>
+  <script type="module" src="js/app/main.js?v=102"></script>
 </body>
 </html>
