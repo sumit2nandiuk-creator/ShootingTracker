@@ -2670,6 +2670,7 @@ test('the + chooser has separate paste boxes for a shooting entry and an expense
   assert.ok(chooser.indexOf('id="choose-entry-dictate"') < shootBox, 'one language switch sits above both boxes');
   assert.match(chooser, /data-speech-lang="en-IN"/);
   assert.match(chooser, /data-speech-lang="bn-IN"/);
+  assert.match(chooser, /id="choose-entry-dictate-status"/, 'the row says Listening… while the mic is live');
   assert.match(chooser, /id="btn-mic-shoot" data-mic-kind="shoot" aria-pressed="false"/);
   assert.match(css, /\.cal-mic\.is-listening \{/);
   assert.match(css, /\.choose-entry-dictate\[hidden\] \{ display: none; \}/);
@@ -5022,8 +5023,12 @@ test('the + popup can be dictated into, in English or Bengali', async () => {
       this.started = false;
       started.push(this);
     }
-    start() { this.started = true; }
+    start() {
+      this.started = true;
+      if (this.onstart) this.onstart();
+    }
     stop() { this.started = false; }
+    abort() { this.started = false; }
   }
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
@@ -5168,4 +5173,147 @@ test('where speech is not offered, the + popup shows no dictation controls', asy
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
     else delete globalThis.window;
   }
+});
+
+test('the microphone keeps listening when the browser stops on its own', async () => {
+  const { Dictation, canDictate } = await load('core/speech.js');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const sessions = [];
+  class FakeRecognition {
+    constructor() {
+      this.started = false;
+      this.aborted = false;
+      sessions.push(this);
+    }
+    start() {
+      if (FakeRecognition.throwOnce) {
+        FakeRecognition.throwOnce = false;
+        throw new Error('InvalidStateError');
+      }
+      this.started = true;
+      if (this.onstart) this.onstart();
+    }
+    stop() { this.started = false; }
+    abort() { this.started = false; this.aborted = true; }
+  }
+  const docHandlers = new Map();
+  const doc = {
+    hidden: false,
+    addEventListener: (type, fn) => docHandlers.set(type, fn),
+    removeEventListener: (type) => docHandlers.delete(type)
+  };
+  const win = { SpeechRecognition: FakeRecognition, document: doc };
+  const hearing = (recognition, text, isFinal = true) =>
+    recognition.onresult({ results: [{ 0: { transcript: text }, isFinal }] });
+
+  assert.equal(canDictate(win), true);
+  assert.equal(canDictate({}), false, 'a browser without a recogniser says so');
+
+  const texts = [];
+  const states = [];
+  const errors = [];
+  const dictation = new Dictation({
+    win,
+    onText: ({ finalText, interim }) => texts.push({ finalText, interim }),
+    onState: (on) => states.push(on),
+    onError: (message) => errors.push(message)
+  });
+
+  // speaking: words land while they are still being heard
+  dictation.begin('en-IN');
+  assert.equal(dictation.active, true);
+  const first = sessions[0];
+  assert.equal(first.started, true);
+  assert.equal(first.lang, 'en-IN');
+  assert.equal(first.continuous, true);
+  assert.deepEqual(states, [true]);
+  hearing(first, 'Dudh kheyechhe', false);
+  assert.deepEqual(texts.at(-1), { finalText: '', interim: 'Dudh kheyechhe' });
+  hearing(first, 'Dudh kheyechhe myao', true);
+  assert.deepEqual(texts.at(-1), { finalText: 'Dudh kheyechhe myao', interim: '' });
+
+  // the browser ends the session after a silence: it must start itself again,
+  // keeping what was already heard — this is what "worked once" used to break
+  first.onend();
+  assert.equal(dictation.active, true, 'the mic is still on');
+  await wait(320);
+  assert.ok(sessions.length >= 2, 'a fresh session was started');
+  const second = sessions.at(-1);
+  assert.equal(second.started, true);
+  assert.equal(second.lang, 'en-IN');
+  hearing(second, 'Sonarpur');
+  assert.equal(texts.at(-1).finalText, 'Dudh kheyechhe myao Sonarpur', 'earlier words are kept');
+
+  // a phrase that was still interim when the session died is not lost
+  hearing(second, 'kal', false);
+  second.onend();
+  await wait(320);
+  const third = sessions.at(-1);
+  third.onstart();
+  assert.equal(texts.at(-1).finalText, 'Dudh kheyechhe myao Sonarpur kal');
+
+  // switching language mid-sentence restarts it in the new one
+  dictation.setLang('bn-IN');
+  await wait(60);
+  assert.equal(sessions.at(-1).lang, 'bn-IN');
+
+  // tapping the mic off really releases it
+  dictation.end();
+  assert.equal(dictation.active, false);
+  assert.equal(states.at(-1), false);
+  const countAfterStop = sessions.length;
+  await wait(320);
+  assert.equal(sessions.length, countAfterStop, 'nothing restarts once the mic is off');
+  assert.equal(sessions.at(-1).started, false, 'the microphone is let go');
+
+  // a start() that is refused (the previous session still closing) is retried
+  sessions.length = 0;
+  FakeRecognition.throwOnce = true;
+  const retried = new Dictation({ win, onText() {}, onState() {}, onError() {} });
+  retried.begin('en-IN');
+  await wait(320);
+  assert.ok(sessions.length >= 2, 'it tried again instead of going quiet');
+  assert.equal(sessions.at(-1).started, true, 'and the retry is listening');
+  retried.end();
+
+  // in the background the microphone is let go, and coming back starts again
+  sessions.length = 0;
+  const returning = new Dictation({ win, onText() {}, onState() {}, onError() {} });
+  returning.begin('en-IN');
+  const background = sessions.at(-1);
+  assert.equal(background.started, true);
+  doc.hidden = true;
+  docHandlers.get('visibilitychange')();
+  assert.equal(background.started, false, 'the mic is released while the app is in the background');
+  doc.hidden = false;
+  docHandlers.get('visibilitychange')();
+  await wait(40);
+  assert.equal(sessions.at(-1).started, true, 'back in the app it listens again without a second tap');
+  returning.end();
+
+  // a blocked microphone says so once and stops asking
+  sessions.length = 0;
+  const blocked = [];
+  const denied = new Dictation({ win, onText() {}, onState() {}, onError: (m) => blocked.push(m) });
+  denied.begin('en-IN');
+  sessions.at(-1).onerror({ error: 'not-allowed' });
+  assert.equal(blocked.length, 1);
+  assert.match(blocked[0], /Microphone access is blocked/);
+  assert.equal(denied.active, false, 'it does not keep trying a refused microphone');
+  const countAfterDenial = sessions.length;
+  await wait(320);
+  assert.equal(sessions.length, countAfterDenial, 'no restart after a refusal');
+
+  // "no speech" is not an error — it just starts listening again
+  sessions.length = 0;
+  const quiet = [];
+  const patient = new Dictation({ win, onText() {}, onState() {}, onError: (m) => quiet.push(m) });
+  patient.begin('en-IN');
+  sessions.at(-1).onerror({ error: 'no-speech' });
+  assert.deepEqual(quiet, [], 'silence is never reported as a failure');
+  sessions.at(-1).onend();
+  await wait(320);
+  assert.equal(sessions.at(-1).started, true, 'it is listening again');
+  patient.end();
 });

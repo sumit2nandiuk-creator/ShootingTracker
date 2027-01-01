@@ -1,5 +1,6 @@
 import { $, $$ } from '../core/dom.js';
 import { closeOverlay, onOverlayClose, openOverlay } from '../core/motion.js';
+import { Dictation, canDictate } from '../core/speech.js';
 
 const SPEECH_LANG_KEY = 'shootingtracker-speech-lang';
 const SPEECH_LANGS = ['en-IN', 'bn-IN'];
@@ -21,16 +22,6 @@ function writeSpeechLang(lang) {
     /* private mode: the choice just does not persist */
   }
 }
-
-/** What each error code means in words a person can act on. */
-const SPEECH_ERRORS = {
-  'not-allowed': 'Microphone access is blocked — allow it in the browser and try again.',
-  'service-not-allowed': 'Microphone access is blocked — allow it in the browser and try again.',
-  'audio-capture': 'No microphone was found on this device.',
-  network: 'Dictation needs a connection — check the network and try again.',
-  'no-speech': 'Nothing was heard — tap the mic and speak again.',
-  aborted: ''
-};
 
 /**
  * The + button now asks what kind of entry to add: an income/shoot entry or a
@@ -55,21 +46,15 @@ export class EntryChooser {
     this.speechLang = 'en-IN';
     this.micButtons = [];
     this.languageButtons = [];
-    this.recognition = null;
+    this.dictation = null;
     this.dictating = null;
     this.dictationBase = '';
-    this.dictationFinal = '';
-  }
-
-  /** The browser's recogniser, or null where speech is not offered. */
-  static speechCtor() {
-    if (typeof window === 'undefined') return null;
-    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    this.statusEl = null;
   }
 
   /** Does this browser let the user dictate? */
   static get canDictate() {
-    return Boolean(EntryChooser.speechCtor());
+    return canDictate();
   }
 
   mount() {
@@ -95,15 +80,23 @@ export class EntryChooser {
   #mountDictation() {
     this.micButtons = $$('#choose-entry-modal [data-mic-kind]');
     this.languageButtons = $$('#choose-entry-modal [data-speech-lang]');
-    if (!EntryChooser.speechCtor()) {
+    if (!canDictate()) {
       // no recogniser in this browser: the controls are simply not there
       for (const el of [...this.micButtons, ...this.languageButtons]) el.hidden = true;
       const row = $('#choose-entry-dictate');
       if (row) row.hidden = true;
       return;
     }
+    this.statusEl = $('#choose-entry-dictate-status');
     this.speechLang = readSpeechLang();
     this.#syncLanguageButtons();
+    this.dictation = new Dictation({
+      onText: ({ finalText, interim }) => this.#showDictation(finalText, interim),
+      onState: (listening) => this.#syncMicButtons(listening),
+      onError: (message) => {
+        if (this.actions && typeof this.actions.notifyError === 'function') this.actions.notifyError(message);
+      }
+    });
     for (const button of this.languageButtons) {
       button.addEventListener('click', () => this.setSpeechLang(button.dataset.speechLang));
     }
@@ -122,12 +115,8 @@ export class EntryChooser {
     this.speechLang = next;
     writeSpeechLang(next);
     this.#syncLanguageButtons();
-    // switch mid-sentence: restart the recogniser in the new language
-    if (this.dictating) {
-      const kind = this.dictating;
-      this.stopDictation();
-      this.toggleDictation(kind);
-    }
+    // switch mid-sentence: the microphone keeps running, hearing the new language
+    if (this.dictating) this.dictation?.setLang(next);
   }
 
   #syncLanguageButtons() {
@@ -138,88 +127,57 @@ export class EntryChooser {
     }
   }
 
-  #syncMicButtons() {
+  #syncMicButtons(listening = false) {
     for (const button of this.micButtons) {
-      const on = button.dataset.micKind === this.dictating;
+      const on = Boolean(listening) && button.dataset.micKind === this.dictating;
       button.classList.toggle('is-listening', on);
       button.setAttribute('aria-pressed', String(on));
       button.title = on ? 'Stop dictating' : 'Speak instead of typing';
     }
+    if (this.statusEl) {
+      this.statusEl.textContent = listening ? 'Listening…' : '';
+      this.statusEl.classList.toggle('is-on', Boolean(listening));
+    }
+  }
+
+  /** Put what was heard under whatever is already typed in the box. */
+  #showDictation(finalText, interim) {
+    const field = this.fields[this.dictating];
+    if (!field) return;
+    const spoken = [finalText, interim].filter(Boolean).join(' ');
+    field.value = [this.dictationBase, spoken].filter(Boolean).join('\n');
   }
 
   /**
    * Tap to speak into one of the boxes: what is heard is added after whatever
-   * is already typed there, so a spoken line never erases a pasted one.
+   * is already typed there, so a spoken line never erases a pasted one. The
+   * browser stops listening on its own after a silence; Dictation starts it
+   * again, so the mic stays on until it is tapped off.
    *
    * @param {'shoot'|'expense'} kind
    */
   toggleDictation(kind) {
-    if (this.dictating === kind) {
+    if (!this.dictation) return;
+    // tapping a live mic stops it; tapping one that has gone quiet (the app
+    // was in the background, the browser refused a restart) starts it again
+    if (this.dictating === kind && this.dictation.active) {
       this.stopDictation();
       return;
     }
-    if (this.dictating) this.stopDictation();
+    this.stopDictation();
     const field = this.fields[kind];
-    const Ctor = EntryChooser.speechCtor();
-    if (!field || !Ctor) return;
-
-    const recognition = new Ctor();
-    recognition.lang = this.speechLang;
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    this.recognition = recognition;
+    if (!field) return;
     this.dictating = kind;
     this.dictationBase = String(field.value || '').trim();
-    this.dictationFinal = '';
-    this.#syncMicButtons();
-
-    recognition.onresult = (event) => {
-      let finals = '';
-      let interim = '';
-      const results = event && event.results ? event.results : [];
-      for (let i = 0; i < results.length; i += 1) {
-        const result = results[i];
-        const chunk = result && result[0] ? String(result[0].transcript || '') : '';
-        if (result && result.isFinal) finals += chunk;
-        else interim += chunk;
-      }
-      this.dictationFinal = finals;
-      const spoken = `${finals}${interim}`.trim();
-      field.value = [this.dictationBase, spoken].filter(Boolean).join('\n');
-    };
-    recognition.onerror = (event) => {
-      const message = SPEECH_ERRORS[event && event.error];
-      if (message && this.actions && typeof this.actions.notifyError === 'function') {
-        this.actions.notifyError(message);
-      }
-      this.stopDictation();
-    };
-    recognition.onend = () => {
-      // the browser stopped on its own (silence, tab hidden): leave the text
-      if (this.dictating === kind) this.stopDictation();
-    };
-
-    try {
-      recognition.start();
-    } catch {
-      this.stopDictation();
-    }
+    this.#syncMicButtons(true);
+    this.dictation.begin(this.speechLang);
   }
 
+  /** Microphone off — tapping the mic, reading a box, or leaving the popup. */
   stopDictation() {
-    const recognition = this.recognition;
-    this.recognition = null;
+    this.dictation?.end();
     this.dictating = null;
-    this.#syncMicButtons();
-    if (!recognition) return;
-    recognition.onresult = null;
-    recognition.onerror = null;
-    recognition.onend = null;
-    try {
-      recognition.stop();
-    } catch {
-      /* already stopped */
-    }
+    this.#syncMicButtons(false);
   }
 
   /** The text sitting in one of the two boxes. */
