@@ -342,6 +342,15 @@ main { padding: 16px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 
 /* ---------- KPIs ---------- */
 .kpi-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+/* the month the tiles are counting, so a filtered dashboard is never a guess */
+.kpi-scope {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; gap: 5px;
+  margin: -2px 2px -2px;
+  font-size: 11px; font-weight: 700; letter-spacing: .45px;
+  text-transform: uppercase; color: var(--muted);
+}
+.kpi-scope span { font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .75; }
 /* clickable tiles → open the matching filtered view in Shoots */
 .kpi[data-goto] { cursor: pointer; transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease; }
 .kpi[data-goto]:hover, .kpi[data-goto]:focus-visible { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow-md); outline: none; }

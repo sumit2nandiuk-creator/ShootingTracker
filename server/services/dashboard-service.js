@@ -27,8 +27,12 @@ class DashboardService {
     const filter = ShootFilter.fromQuery({ ...query, owner: scope.filterOwner });
     const today = validDateKey(query.today);
     const month = validMonth(query.month);
+    // The tiles always speak for one month: the one picked in the filter bar,
+    // or — when that is "All" — the current one, so "Completed" is this month's
+    // work and not a running total since the account was opened.
+    const kpiMonth = validMonth(query.kpiMonth) || month || monthOf(today) || null;
     const [kpi, monthly, byCoordinator, byType, byStatus, upcoming, attention, expenseTotals] = await Promise.all([
-      this.analyticsRepository.kpis(filter),
+      this.analyticsRepository.kpis(filter, kpiMonth),
       this.analyticsRepository.monthlyTotals(filter, today),
       this.analyticsRepository.totalsByCoordinator(filter),
       this.analyticsRepository.totalsByType(filter),
@@ -54,6 +58,11 @@ class DashboardService {
 
 function validMonth(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}$/.test(value) ? value : null;
+}
+
+/** The month a `YYYY-MM-DD` day falls in. */
+function monthOf(day) {
+  return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(0, 7) : null;
 }
 
 /**

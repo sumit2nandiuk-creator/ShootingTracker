@@ -287,6 +287,41 @@ test('the dashboard passes one identical, owner-scoped filter to every aggregate
   assert.equal(validDateKey('2026-02-30'), undefined, 'invalid calendar days are discarded');
 });
 
+test('the dashboard tiles speak for one month: the filter’s, else the current one', async () => {
+  const kpiMonths = [];
+  const empty = async () => [];
+  const service = new DashboardService({
+    analyticsRepository: {
+      kpis: async (_filter, month) => {
+        kpiMonths.push(month);
+        return { shoots: 4, completed: 2, active: 2, total_fee: 1000, total_paid: 500, outstanding: 500 };
+      },
+      monthlyTotals: empty,
+      totalsByCoordinator: empty,
+      totalsByType: empty,
+      countsByStatus: empty,
+      upcoming: empty,
+      needsAttention: empty
+    }
+  });
+
+  // no month selected → the viewer's current month (from their own `today`)
+  await service.summarize({ today: '2027-01-15' }, DataScope.forSelf(5));
+  assert.equal(kpiMonths[0], '2027-01');
+
+  // a month filter wins
+  await service.summarize({ today: '2027-01-15', month: '2026-12' }, DataScope.forSelf(5));
+  assert.equal(kpiMonths[1], '2026-12');
+
+  // an explicit kpiMonth (what the dashboard sends) wins over both
+  await service.summarize({ today: '2027-01-15', month: '2026-12', kpiMonth: '2027-02' }, DataScope.forSelf(5));
+  assert.equal(kpiMonths[2], '2027-02');
+
+  // nothing to go on at all: fall back to the plain all-time count
+  await service.summarize({}, DataScope.forSelf(5));
+  assert.equal(kpiMonths[3], null);
+});
+
 test('metadata offers the viewed account’s own values, coordinators and titles', async () => {
   const seenOwners = [];
   const call = (result) => async (ownerId) => (seenOwners.push(ownerId), result);

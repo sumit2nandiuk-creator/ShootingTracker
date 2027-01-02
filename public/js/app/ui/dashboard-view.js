@@ -1,5 +1,5 @@
 import { $, $$, escapeHtml } from '../core/dom.js';
-import { dayKey, formatDateWithDay, formatMoney, formatMoneyShort, MONTH_SHORT } from '../core/format.js';
+import { dayKey, formatDateWithDay, formatMoney, formatMoneyShort, formatMonth, MONTH_SHORT } from '../core/format.js';
 import { STATUS_COLORS, STATUS_ORDER, appStatus, statusLabel } from '../domain/shoot-status.js';
 import { isWrapUpTime, outstandingAmount, zonedNow } from '../domain/wrap-up.js';
 import { buildNetChart, netDetail } from '../domain/net-chart.js';
@@ -11,6 +11,9 @@ export class DashboardView {
     this.actions = actions;
     this.confirmPayment = confirmPayment;
     this.now = now;
+    // the month the six tiles speak for: the filter's month, else this one
+    this.kpiMonth = dayKey(this.now()).slice(0, 7);
+    this.kpiMonthFromFilter = false;
   }
 
   mount() {
@@ -93,9 +96,16 @@ export class DashboardView {
   /** @param {import('../domain/filter-criteria.js').FilterCriteria} filters */
   async load(filters) {
     const query = filters.toQueryString();
+    // The tiles are always a single month: the one in the filter bar, or the
+    // current one when the filter says "All".
+    const kpiMonth = filters.month || dayKey(this.now()).slice(0, 7);
+    this.kpiMonth = kpiMonth;
+    this.kpiMonthFromFilter = Boolean(filters.month);
     // Use the browser's local date for dashboard date windows. PostgreSQL's
     // CURRENT_DATE follows the server timezone, which can still be yesterday.
-    const dashboardQuery = [query, `today=${encodeURIComponent(dayKey(this.now()))}`].filter(Boolean).join('&');
+    const dashboardQuery = [query, `today=${encodeURIComponent(dayKey(this.now()))}`, `kpiMonth=${kpiMonth}`]
+      .filter(Boolean)
+      .join('&');
     const summary = await this.api.dashboard(dashboardQuery);
     // With a month selected the earnings chart switches to a per-day view.
     const daily = filters.month ? groupFeesByDay(await this.api.listShoots(query)) : null;
@@ -104,14 +114,19 @@ export class DashboardView {
 
   render(summary, daily) {
     const kpi = summary.kpi || {};
+    // Every tile opens the matching shoots, scoped to the very month the tile
+    // is counting, so the number and the list it leads to always agree.
+    const goto = (extra = {}) => escapeHtml(JSON.stringify({ month: this.kpiMonth, ...extra }));
+    const scope = this.kpiMonthFromFilter ? 'selected month' : 'this month';
     // Unquoted SQL aliases come back lowercased, hence `paidshoots`.
     $('#kpi-row').innerHTML = `
-    <div class="kpi accent" data-goto="{}" role="button" tabindex="0"><div class="kpi-label">Total Entries</div><div class="kpi-value">${kpi.shoots ?? 0}</div><div class="kpi-sub">${kpi.active ?? 0} Planned · ${kpi.completed ?? 0} Completed</div></div>
-    <div class="kpi violet" data-goto="{}" role="button" tabindex="0"><div class="kpi-label">Expected Income</div><div class="kpi-value">${formatMoney(kpi.total_fee)}</div><div class="kpi-sub">Booked Earnings</div></div>
-    <div class="kpi green" data-goto='{"status":"completed"}' role="button" tabindex="0"><div class="kpi-label">Completed</div><div class="kpi-value">${kpi.completed ?? 0}</div><div class="kpi-sub">Of ${kpi.shoots ?? 0} Total</div></div>
-    <div class="kpi green" data-goto='{"paymentStatus":"paid"}' role="button" tabindex="0"><div class="kpi-label">Total Received</div><div class="kpi-value">${formatMoney(kpi.total_paid)}</div><div class="kpi-sub">${kpi.paidshoots ?? 0} Entries Fully Paid</div></div>
-    <div class="kpi" data-goto='{"status":"planned"}' role="button" tabindex="0"><div class="kpi-label">Planned</div><div class="kpi-value">${kpi.active ?? 0}</div><div class="kpi-sub">Still to Come</div></div>
-    <div class="kpi amber" data-goto='{"paymentStatus":"outstanding"}' role="button" tabindex="0"><div class="kpi-label">Outstanding</div><div class="kpi-value">${formatMoney(kpi.outstanding)}</div><div class="kpi-sub">${kpi.outstandingshoots ?? 0} Entries with a Balance</div></div>`;
+    <div class="kpi-scope">${escapeHtml(formatMonth(this.kpiMonth))} <span>· ${scope}</span></div>
+    <div class="kpi accent" data-goto='${goto()}' role="button" tabindex="0"><div class="kpi-label">Total Entries</div><div class="kpi-value">${kpi.shoots ?? 0}</div><div class="kpi-sub">${kpi.active ?? 0} Planned · ${kpi.completed ?? 0} Completed</div></div>
+    <div class="kpi violet" data-goto='${goto()}' role="button" tabindex="0"><div class="kpi-label">Expected Income</div><div class="kpi-value">${formatMoney(kpi.total_fee)}</div><div class="kpi-sub">Booked Earnings</div></div>
+    <div class="kpi green" data-goto='${goto({ status: 'completed' })}' role="button" tabindex="0"><div class="kpi-label">Completed</div><div class="kpi-value">${kpi.completed ?? 0}</div><div class="kpi-sub">Of ${kpi.shoots ?? 0} Total</div></div>
+    <div class="kpi green" data-goto='${goto({ paymentStatus: 'paid' })}' role="button" tabindex="0"><div class="kpi-label">Total Received</div><div class="kpi-value">${formatMoney(kpi.total_paid)}</div><div class="kpi-sub">${kpi.paidshoots ?? 0} Entries Fully Paid</div></div>
+    <div class="kpi" data-goto='${goto({ status: 'planned' })}' role="button" tabindex="0"><div class="kpi-label">Planned</div><div class="kpi-value">${kpi.active ?? 0}</div><div class="kpi-sub">Still to Come</div></div>
+    <div class="kpi amber" data-goto='${goto({ paymentStatus: 'outstanding' })}' role="button" tabindex="0"><div class="kpi-label">Outstanding</div><div class="kpi-value">${formatMoney(kpi.outstanding)}</div><div class="kpi-sub">${kpi.outstandingshoots ?? 0} Entries with a Balance</div></div>`;
 
     this.#renderEarnings(summary.monthly || [], daily);
     this.#renderExpenseChart(summary.netMonthly || []);
