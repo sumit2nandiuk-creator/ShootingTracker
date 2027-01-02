@@ -63,3 +63,29 @@ test('monthlyTotals excludes future months and computes unique calendar days for
   );
   assert.deepEqual(database.calls[0].params, ['9', '2026-12-19']);
 });
+
+test('the KPI tiles are counted inside one month, not since the account began', async () => {
+  const database = new RecordingDatabase();
+  const repository = new AnalyticsRepository({ database });
+  const filter = ShootFilter.fromQuery({ owner: '9' });
+
+  await repository.kpis(filter, '2027-01');
+  assert.match(
+    database.calls[0].text,
+    /b\.shoot_date >= \$2::date AND b\.shoot_date < \(\$3::date \+ interval '1 month'\)/,
+    'the tiles carry the month window'
+  );
+  assert.deepEqual(database.calls[0].params, ['9', '2027-01-01', '2027-01-01']);
+  assert.match(database.calls[0].text, /COUNT\(\*\) FILTER \(WHERE status = 'completed'\)/, 'and still count the same things');
+
+  // no month (or a malformed one) leaves the old all-time behaviour alone
+  await repository.kpis(filter);
+  assert.doesNotMatch(database.calls[1].text, /interval '1 month'/);
+  await repository.kpis(filter, 'not-a-month');
+  assert.doesNotMatch(database.calls[2].text, /interval '1 month'/);
+
+  // a month already in the filter is not added twice
+  const withMonth = ShootFilter.fromQuery({ owner: '9', month: '2027-01' });
+  await repository.kpis(withMonth, '2027-01');
+  assert.equal((database.calls[3].text.match(/interval '1 month'/g) || []).length, 2, 'one from the filter, one from the tiles');
+});

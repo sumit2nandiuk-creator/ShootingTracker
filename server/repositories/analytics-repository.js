@@ -62,9 +62,23 @@ class AnalyticsRepository {
     this.database = database;
   }
 
-  /** @param {import('../domain/shoot-filter').ShootFilter} filter */
-  async kpis(filter) {
-    const { where, params } = filter.toSql();
+  /**
+   * The six dashboard tiles.
+   *
+   * @param {import('../domain/shoot-filter').ShootFilter} filter
+   * @param {string|null} [month] `YYYY-MM` — the month the tiles speak for, so
+   *   "Completed" means *this month's* completed shoots rather than all of them
+   */
+  async kpis(filter, month = null) {
+    const extraConditions = [];
+    if (month && /^\d{4}-\d{2}$/.test(month)) {
+      const first = `${month}-01`;
+      extraConditions.push({
+        sql: `b.shoot_date >= ?::date AND b.shoot_date < (?::date + interval '1 month')`,
+        params: [first, first]
+      });
+    }
+    const { where, params } = filter.toSql({ extraConditions });
     const result = await this.database.query(
       `${BASE_CTE}
       SELECT COUNT(*)::int AS shoots,

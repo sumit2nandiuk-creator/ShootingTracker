@@ -82,7 +82,11 @@ that adds a shoot from anywhere.
   drawer, **Mark Complete** and **Mark Paid** sit side by side under the ledger as a matching pair: one
   closes the shoot, the other books whatever is still due on the fee in a single tap. Both turn solid violet once
   done and both can be tapped again to undo — no dialog, the toggle answers the tap immediately.
-- **Dashboard** — six KPI cards in count/amount pairs (total shoots, total fee · completed, total received · planned, outstanding) plus:
+- **Dashboard** — six KPI cards in count/amount pairs (total shoots, total fee · completed, total received · planned, outstanding).
+  The cards always count **one month**: the month picked in the filter bar, or — when that says *All* — the
+  current month (a small line above them names it, *Jan 2027 · this month*). So "Completed" is this month's
+  finished work rather than a running total since the account opened, and tapping a card opens the matching
+  shoots already narrowed to that same month, so the number and the list it leads to always agree. Plus:
   - monthly earnings bar chart (per-day when a month filter is on),
   - status donut,
   - **Upcoming Shoots** — the next 7 days, plus everything booked for today whatever state it is in. Once

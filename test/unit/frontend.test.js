@@ -5055,3 +5055,100 @@ test('the expense ledger shows one row per date with its total, opening to the e
     else delete globalThis.requestAnimationFrame;
   }
 });
+
+test('the dashboard tiles count one month — the filter’s, or this one', async () => {
+  const { DashboardView } = await load('ui/dashboard-view.js');
+  const { FilterCriteria } = await load('domain/filter-criteria.js');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+  const elements = new Map();
+  const makeEl = () => ({
+    innerHTML: '',
+    textContent: '',
+    hidden: false,
+    clientWidth: 300,
+    dataset: {},
+    style: {},
+    addEventListener() {},
+    setAttribute() {},
+    removeAttribute() {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    closest: () => null
+  });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+      querySelector: (selector) => {
+        if (!elements.has(selector)) elements.set(selector, makeEl());
+        return elements.get(selector);
+      },
+      querySelectorAll: () => []
+    }
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { innerWidth: 390, matchMedia: () => ({ matches: false }) }
+  });
+
+  const queries = [];
+  const summary = {
+    kpi: {
+      shoots: 6,
+      completed: 3,
+      active: 3,
+      total_fee: 60000,
+      total_paid: 40000,
+      outstanding: 20000,
+      paidshoots: 2,
+      outstandingshoots: 2
+    },
+    monthly: [],
+    netMonthly: [],
+    byStatus: []
+  };
+  const api = {
+    dashboard: async (query) => {
+      queries.push(query);
+      return summary;
+    },
+    listShoots: async () => []
+  };
+
+  try {
+    // Month filter on "All": the tiles are this month's, and say so
+    const view = new DashboardView({ api, actions: { notify() {}, showShootsFiltered() {} }, now: () => new Date(2027, 0, 15) });
+    await view.load(FilterCriteria.empty());
+    assert.match(queries[0], /kpiMonth=2027-01/, 'the tiles are asked for the current month');
+    assert.match(queries[0], /today=2027-01-15/, '…along with the viewer-local day');
+
+    const html = elements.get('#kpi-row').innerHTML;
+    assert.match(html, /class="kpi-scope">Jan 2027 <span>· this month/, 'the cards say which month they count');
+    assert.match(html, /data-goto='\{&quot;month&quot;:&quot;2027-01&quot;\}'/, 'Total Entries opens that month');
+    assert.match(
+      html,
+      /data-goto='\{&quot;month&quot;:&quot;2027-01&quot;,&quot;status&quot;:&quot;completed&quot;\}'/,
+      'Completed opens that month’s completed work'
+    );
+    assert.match(html, /data-goto='\{&quot;month&quot;:&quot;2027-01&quot;,&quot;paymentStatus&quot;:&quot;outstanding&quot;\}'/);
+    // the numbers themselves come from the summary untouched
+    assert.match(html, /Total Entries[\s\S]*?6/);
+    assert.match(html, /Outstanding[\s\S]*?₹20,000/);
+
+    // a chosen month wins, and the caption says it came from the filter
+    await view.load(new FilterCriteria({ month: '2026-12' }));
+    assert.match(queries[1], /kpiMonth=2026-12/);
+    const december = elements.get('#kpi-row').innerHTML;
+    assert.match(december, /class="kpi-scope">Dec 2026 <span>· selected month/);
+    assert.match(december, /&quot;month&quot;:&quot;2026-12&quot;/);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else delete globalThis.document;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else delete globalThis.window;
+  }
+});
